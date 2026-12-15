@@ -3,6 +3,9 @@
 """ADEP 门禁入口：统一交接、Git 引用、Claude Code 生命周期与任务证据检查。"""
 from __future__ import annotations
 
+import argparse
+from contextlib import contextmanager
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -10,10 +13,15 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 DOCS = ('TODO.md', 'HANDOFF.md')
 STATE = '.adep/state.json'
+EVENTS = frozenset(('SessionStart', 'PreToolUse', 'PreCompact', 'TaskCompleted', 'SubagentStop', 'Stop', 'PostToolUse', 'TeammateIdle'))
+STATUSES = ('idle', 'active', 'awaiting_confirmation', 'blocked', 'completed')
+STAGES = tuple(f'S{i}' for i in range(10))
 TODO_SECTIONS = ('当前目标', '任务状态', '阻塞与验证结论', '工作区状态')
 HANDOFF_SECTIONS = ('当前目标与范围', '关键决策与约束', '任务进度', '立即执行步骤', '验收标准与验证证据', '阻塞与风险', '工作区与资源状态', '权限与交接边界')
 STAMP = re.compile(r'^代码快照 SHA256: ([a-f0-9]{64})\s*$', re.M)
@@ -175,15 +183,213 @@ def push_command(command: str, cwd: Path) -> Path | None:
     return root_at(cwd)
 
 
-def state(root: Path) -> dict | None:
-    """仅已初始化项目启用生命周期门禁；状态文件不是可信安全边界。"""
-    path = root / STATE
-    if not path.exists():
-        return None
-    value = json.loads(decode(path.read_bytes()))
-    if not isinstance(value, dict) or value.get('status') not in ('idle','active','awaiting_confirmation','blocked','completed') or value.get('stage') not in [f'S{i}' for i in range(10)] or not isinstance(value.get('tasks'), dict):
-        raise GateError('ADEP 状态文件无效，请依据模板修复。')
+class DiagnosticError(GateError):
+    """检查无法执行时报告明确来源，不将技术故障等同于规则违规。"""
+    def __init__(self, source: str, detail: str):
+        self.source = source
+        self.detail = detail
+        super().__init__(f'{source}：{detail}')
+
+
+def parse_json(raw: bytes, source: str) -> dict:
+    """严格读取 UTF-8 字节（允许 BOM），仅报告错误位置，不回显原始输入。"""
+    try:
+        value = json.loads(raw.decode('utf-8-sig'))
+    except UnicodeDecodeError as exc:
+        raise DiagnosticError(source, f'UTF-8 解码失败，字节位置 {exc.start}。') from exc
+    except json.JSONDecodeError as exc:
+        raise DiagnosticError(source, f'JSON 格式错误：{exc.msg}，第 {exc.lineno} 行第 {exc.colno} 列（字符 {exc.pos}）。') from exc
+    if not isinstance(value, dict):
+        raise DiagnosticError(source, '必须为 JSON 对象。')
     return value
+
+
+def validate_state(value: dict, source: str = STATE) -> dict:
+    """兼容旧状态结构；损坏记录不得当作空任务。"""
+    if (value.get('status') not in STATUSES or value.get('stage') not in STAGES
+            or not isinstance(value.get('tasks'), dict)
+            or any(not isinstance(t, dict) for t in value['tasks'].values())):
+        raise DiagnosticError(source, '状态结构无效，请依据实际任务核对或显式恢复备份。')
+    return value
+
+
+def state(root: Path) -> dict | None:
+    """短暂重试兼容旧版直接编辑及 Windows 文件占用，不自动覆盖损坏记录。"""
+    path = root / STATE
+    if path.is_symlink() or path.parent.is_symlink():
+        raise DiagnosticError(STATE, '不允许使用符号链接。')
+    for attempt in range(3):
+        try:
+            return validate_state(parse_json(path.read_bytes(), STATE))
+        except FileNotFoundError:
+            if attempt == 2:
+                return None
+        except (DiagnosticError, OSError) as exc:
+            if attempt == 2:
+                if isinstance(exc, DiagnosticError):
+                    raise
+                raise DiagnosticError(STATE, f'读取失败（{type(exc).__name__}）。') from exc
+        time.sleep(0.05)
+    return None
+
+
+@contextmanager
+def state_lock(root: Path):
+    """锁与备份存放于独立工作树的 Git 元数据目录；进程退出自动释放锁。"""
+    directory = Path(os.fsdecode(git(root, 'rev-parse', '--absolute-git-dir').strip())) / 'adep'
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / 'state.lock').open('a+b') as lock:
+        if not lock.seek(0, os.SEEK_END):
+            lock.write(b'0'); lock.flush()
+        deadline = time.monotonic() + 10
+        while True:
+            lock.seek(0)
+            try:
+                if os.name == 'nt':
+                    import msvcrt
+                    msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as exc:
+                if time.monotonic() >= deadline:
+                    raise DiagnosticError(STATE, '状态锁获取超时，请稍后重试，不要直接编辑。') from exc
+                time.sleep(0.05)
+        try:
+            yield directory
+        finally:
+            lock.seek(0)
+            if os.name == 'nt':
+                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+
+def atomic_write(path: Path, data: bytes) -> None:
+    """同目录临时文件写入并刷新后原子替换；Windows 短暂占用时有限重试。"""
+    if path.is_symlink():
+        raise DiagnosticError(STATE, '禁止覆盖符号链接。')
+    fd, name = tempfile.mkstemp(prefix='.'+path.name+'-', suffix='.tmp', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        for attempt in range(10):
+            try:
+                os.replace(name, path)
+                break
+            except PermissionError:
+                if attempt == 9:
+                    raise
+                time.sleep(0.05)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def state_bytes(value: dict) -> bytes:
+    """统一序列化，先校验再写入。"""
+    return (json.dumps(validate_state(value), ensure_ascii=False, indent=2, allow_nan=False)+'\n').encode('utf-8')
+
+
+def state_cli(root: Path, args: list[str]) -> None:
+    """通过局部更新管理状态；锁覆盖读、合并、备份及替换整个事务。"""
+    parser = argparse.ArgumentParser(prog='adep.py state')
+    sub = parser.add_subparsers(dest='action', required=True)
+    sub.add_parser('show')
+    for action in ('update', 'task', 'repair'):
+        cmd = sub.add_parser(action)
+        if action == 'task':
+            cmd.add_argument('task_id')
+        if action == 'repair':
+            cmd.add_argument('--confirm', action='store_true')
+        cmd.add_argument('--json', help='JSON 对象；省略时从标准输入读取 UTF-8 字节')
+    for action in ('recover', 'reset'):
+        sub.add_parser(action).add_argument('--confirm', action='store_true')
+    ns = parser.parse_args(args)
+    path = root / STATE
+    if path.is_symlink() or path.parent.is_symlink():
+        raise DiagnosticError(STATE, '不允许使用符号链接。')
+    patch = None
+    if ns.action in ('update', 'task', 'repair'):
+        patch = parse_json(ns.json.encode('utf-8') if ns.json is not None else sys.stdin.buffer.read(), '状态命令输入')
+    with state_lock(root) as directory:
+        backup = directory / 'state.backup.json'
+        if ns.action in ('recover', 'repair'):
+            if not ns.confirm:
+                raise GateError('恢复可能丢失近期状态，核对交接后使用 state recover --confirm。')
+            try:
+                current = state(root)
+            except DiagnosticError:
+                current = None
+            if current is not None:
+                raise GateError('当前状态有效，不执行回滚；请使用 update 修正。')
+            if ns.action == 'repair':
+                # 旧版本可能从未生成备份；仅接收 Leader 基于交接重建的完整状态。
+                previous = validate_state(patch, '重建状态')
+                if not has_text(previous.get('reason')):
+                    raise GateError('重建状态必须记录真实损坏原因与恢复依据。')
+            else:
+                if not backup.is_file():
+                    raise GateError('没有有效备份；请依据 TODO/HANDOFF 重建完整状态并使用 state repair --confirm --json，禁止清空任务冒充完成。')
+                previous = validate_state(parse_json(backup.read_bytes(), '状态备份'), '状态备份')
+                previous['reason'] = '已从上次有效备份恢复；Leader 必须核对真实任务、Git 和验证证据后继续。'
+            previous['status'] = 'blocked'
+            # 先校验序列化，再保存损坏原件；不允许部分有效的重建内容覆盖状态。
+            restored = state_bytes(previous)
+            if path.exists():
+                saved = directory / ('state.corrupt-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ') + '.json')
+                atomic_write(saved, path.read_bytes())
+            path.parent.mkdir(exist_ok=True)
+            atomic_write(path, restored)
+            print('【ADEP】已恢复或重建状态并标记阻塞；请核对交接，未自动验收。')
+            return
+        current = state(root)
+        if current is None:
+            raise GateError('缺少状态，请先由 Leader 执行全局安装工具 repo . --init。')
+        if ns.action == 'show':
+            print(state_bytes(current).decode('utf-8').rstrip())
+            return
+        before = state_bytes(current)
+        if ns.action == 'update':
+            if not set(patch) <= {'status','stage','reason','validation','review','handoff'}:
+                raise GateError('update 仅接受项目状态字段；任务通过 state task 更新。')
+            if any(not isinstance(v, str) for v in patch.values()):
+                raise GateError('项目状态字段必须为字符串。')
+            current.update(patch)
+        elif ns.action == 'task':
+            if not ns.task_id.strip() or not set(patch) <= {'owner','agent_id','scope','status','result','validation','remaining'} or any(not isinstance(v,str) for v in patch.values()):
+                raise GateError('任务 ID 或字段无效；任务字段必须为字符串。')
+            current['tasks'].setdefault(ns.task_id, {}).update(patch)
+        elif ns.action == 'reset':
+            if not ns.confirm or current['status'] not in ('idle','completed'):
+                raise GateError('仅允许已结束或空闲任务在确认后重置；不得清理活动任务。')
+            current = {'status':'idle','stage':'S0','reason':'','validation':'','review':'','handoff':'','tasks':{}}
+        after = state_bytes(current)
+        atomic_write(backup, before)
+        atomic_write(path, after)
+        print(f'【ADEP】状态已更新：{current["stage"]} / {current["status"]}；任务记录 {len(current["tasks"])} 条。')
+
+
+def log_diagnostic(event: str | None, error: Exception) -> None:
+    """仅记录事件、来源、异常类型和位置，不记录代码、原始输入或凭据。"""
+    try:
+        config = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home()/'.claude')
+        folder = config/'hooks'/'adep'
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder/'diagnostics.jsonl'
+        # 不在并发 Hook 中轮转日志；达到上限后保留已有诊断。
+        if path.exists() and path.stat().st_size >= 2_000_000:
+            return
+        record = {'time':datetime.now(timezone.utc).isoformat(),'event':event if event in EVENTS else 'unknown','type':type(error).__name__}
+        if isinstance(error, DiagnosticError):
+            record.update(source=error.source, detail=error.detail)
+        with path.open('ab', buffering=0) as stream:
+            stream.write((json.dumps(record, ensure_ascii=False)+'\n').encode('utf-8'))
+    except OSError:
+        # 日志失败不能改变原门禁判定。
+        pass
 
 
 def has_text(value: object) -> bool:
@@ -288,6 +494,8 @@ def lifecycle(root: Path, event: str, payload: dict) -> None:
 
 def main() -> int:
     """命令入口；对推送和阻断事件默认失败关闭，不将异常伪装为通过。"""
+    event = None
+    payload = {}
     try:
         mode = sys.argv[1] if len(sys.argv) > 1 else 'claude'
         if mode == 'git-pre-push':
@@ -295,11 +503,18 @@ def main() -> int:
         elif mode in ('stamp','check'):
             root = root_at(Path.cwd())
             stamp(root) if mode == 'stamp' else committed_docs(root, 'HEAD')
+        elif mode == 'state':
+            state_cli(root_at(Path.cwd()), sys.argv[2:])
         elif mode == 'claude':
-            payload = json.load(sys.stdin)
-            if not isinstance(payload, dict):
-                raise GateError('Hook 输入必须为 JSON 对象。')
-            event = payload.get('hook_event_name')
+            # 显式事件名使损坏输入也能正确归类。
+            event = sys.argv[2] if len(sys.argv) > 2 else None
+            if event is not None and event not in EVENTS:
+                raise GateError('未知 Hook 配置事件。')
+            payload = parse_json(sys.stdin.buffer.read(), 'Hook 输入（stdin）')
+            actual = payload.get('hook_event_name')
+            if not isinstance(actual, str) or actual not in EVENTS or (event is not None and actual != event):
+                raise DiagnosticError('Hook 输入（stdin）', '事件名缺失、无效或与配置不一致。')
+            event = actual
             cwd = Path(payload.get('cwd') or os.getcwd())
             if event == 'PreToolUse':
                 if payload.get('tool_name') not in ('Bash','PowerShell'):
@@ -326,7 +541,20 @@ def main() -> int:
             raise GateError('未知命令模式。')
         return 0
     except (GateError, OSError, UnicodeError, ValueError, TypeError, AttributeError, subprocess.TimeoutExpired) as exc:
-        print('【ADEP 门禁未通过】' + str(exc), file=sys.stderr)
+        log_diagnostic(event, exc)
+        if event in ('PostToolUse', 'SessionStart') or (event == 'PreCompact' and payload.get('trigger') == 'auto'):
+            detail = str(exc) if isinstance(exc, GateError) else f'检查异常（{type(exc).__name__}）'
+            message = '【ADEP 检查未执行或未完成】' + detail + '；本次未验证，不代表规则违规或验收通过。请 Leader 排查。'
+            if event == 'PostToolUse':
+                additional(event, message)
+            else:
+                print(message)
+            return 0
+        if event in ('Stop','SubagentStop') and payload.get('stop_hook_active'):
+            print('【ADEP】停止检查仍未通过，请明确披露阻塞；防止重复停止循环。', file=sys.stderr)
+            return 0
+        label = '【ADEP 检查异常，已阻止】' if isinstance(exc, DiagnosticError) else '【ADEP 门禁未通过】'
+        print(label + str(exc), file=sys.stderr)
         return 2
 
 

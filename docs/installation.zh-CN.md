@@ -1,4 +1,4 @@
-# ADEP Hooks v1.1 — 最终版 安装与使用
+# ADEP Hooks v1.2 — 健壮性升级 安装与使用
 
 本包面向 Claude Code + Git。保留上一版 Leader 强制委派与 S0–S9 工作流，并修正所有 Push 前无例外交接的要求。使用 Python 3.10+ 标准库与 Git，无 pip 依赖。Windows 需要 Git for Windows / Git Bash；Linux、macOS 使用 shell。推荐 Claude Code ≥ 2.1.295（`onFailure: block` 支持版本）。实际安装前执行 `claude --version`、`git --version`、`python --version`。本包没有在真实 Claude Code 或 Windows 客户端运行，测试仅覆盖 Python/Git 及模拟事件。
 
@@ -100,6 +100,24 @@ PowerShell 用 `$env:CLAUDE_CONFIG_DIR` 或 `$HOME/.claude/hooks/adep/adep.py` �
 - S9 的 validation、review、handoff 填真实命令/结果、审查结论、交接位置；不要填占位符或假证据。状态字段的内容检查不是自动执行测试。不得从状态或文档提取任意命令自动执行。
 - 同一工作树默认只有一个 Leader 管理状态，避免多个会话复用相同任务 ID 或并发写状态。并行 Agent 在各自文件边界工作，Leader 串行汇总；独立 worktree 的状态不自动同步，需在其工作树登记相关任务，或由 Leader 在主工作树验证真实结果。
 - `Stop`/`SubagentStop` 遇到 stop_hook_active 时允许结束回合以避免死循环；这不是验收通过。`TeammateIdle` 若任务无法继续应显式记录真实 blocked 原因。事件缺失、用户中断、平台错误时不保证运行这些门禁。
+
+### 4.1 v1.2 状态维护与故障恢复
+
+升级仍只需运行 `python install.py global` 并重启 Claude Code。已有项目状态不自动重置，原生 Hook 指向同一个全局脚本，无需用户逐项目重装。Leader 下次 S0 的 repo --check 如发现旧版本缺少临时文件排除规则，应自主运行 repo --init 补齐。Leader 在工作树中执行以下命令（Git Bash 示例，PowerShell 使用实际绝对路径）：
+
+```bash
+ADEP="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py"
+python "$ADEP" state show
+python "$ADEP" state update --json '{"status":"active","stage":"S4"}'
+python "$ADEP" state task 1 --json '{"owner":"worker","status":"active"}'
+```
+
+以上只是命令格式示例，任务 ID、执行者和阶段必须按真实情况填写。所有修改必须经过 CLI；同一工作树依旧只允许一个 Leader 管理状态。局部合并、进程锁和原子替换可防止 CLI 并发更新丢失或写出半截 JSON；旧工具或外部直接写文件仍可能损坏状态。`state reset --confirm` 只用于已结束或空闲任务。锁和前一份有效状态备份位于每个 worktree 的 Git 元数据目录 `adep/`，不进入代码仓库。
+
+- 如果报 `Hook 输入（stdin）`，检查 Claude Code 的事件输入；若报 `.adep/state.json`，表示项目状态读取/解析或结构检查失败。诊断日志位于全局 `hooks/adep/diagnostics.jsonl`，仅记录时间、事件、异常类型、固定来源和解析位置，不记录原始输入、代码或凭据；达到约 2 MB 后停止追加，必要时由管理员归档。
+- `PostToolUse` 遇到解析错误以 `additionalContext` 提示 Leader，返回 0 代表提醒型 Hook 正常结束，不代表检查通过，也不会回滚已执行的 Edit。`PreToolUse`、Git pre-push、任务验收仍保持原有严格门禁。
+- 已损坏状态不得自动清空。先核对交接和实际代码。`python "$ADEP" state recover --confirm` 使用前一次有效备份，保留损坏原件并标为 blocked；如果 v1.1 从未生成备份，Leader 应根据 TODO/HANDOFF、Git 与真实任务构造完整状态 JSON（必须有真实 reason），以 `python "$ADEP" state repair --confirm --json '<完整JSON对象>'` 明确重建，保留原件并标为 blocked。恢复/重建之后仍要核实实际阶段及任务，不视为验收通过。
+- 不要通过手工删除 `.adep/state.json`、关闭 Hook 或设置 idle 来消除报错。若安装目录或已有自定义配置有变化，重新运行安装器，并核查备份中的自定义规则。
 
 ## 5. 约束边界与安全说明
 

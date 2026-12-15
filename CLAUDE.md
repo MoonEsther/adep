@@ -1,4 +1,4 @@
-# ADEP v1.1 — 智能体研发执行协议（CLAUDE.md）（全局 AI 软件工程工作流与开发规范）
+# ADEP v1.2 — 智能体研发执行协议（CLAUDE.md）（全局 AI 软件工程工作流与开发规范）
 
 > 适用范围：所有软件开发项目，包括需求分析、技术设计、功能开发、Bug 修复、重构、测试、代码审查、部署与团队协作。
 >
@@ -98,7 +98,7 @@ L1 不强制创建独立计划文档或测试文件；正式 Git 开发仍须初
 - 使用可用的 Python 3.10+（`python`、`python3` 或 `py -3`）；PowerShell 使用实际配置目录的绝对路径。不依赖解压目录。
 - 确保 TODO.md、HANDOFF.md、独立工作树的 `.adep/state.json` 与有效 Git 原生 `pre-push` 已就绪。缺失文档由模板创建并填入真实目标、工作区和未验证事项；TODO-FIN.md 按需归档时创建。禁止将模板当作实际证据。
 - 不覆盖已有交接、项目规则、第三方 Hook 或用户修改。自定义 hooksPath、状态已被跟踪、第三方 Hook 冲突或权限不足时，安全解决；需要新增权限或不可消除冲突时记录阻塞，不得绕过。
-- 正式开发开始由 Leader 登记 `active` / `S0`；只有确认上一任务已结束才清理旧状态。恢复任务时保留有效记录。每阶段更新真实状态，新 worktree 的相关 Agent 也须初始化；禁止多个执行者并发改写同一状态文件。
+- 正式开发开始由 Leader 登记 `active` / `S0`；只有确认上一任务已结束才清理旧状态。恢复任务时保留有效记录。每阶段更新真实状态，新 worktree 的相关 Agent 也须初始化；必须通过全局 ADEP 状态 CLI 更新，禁止直接编辑状态 JSON；同一工作树仍由唯一 Leader 管理状态。
 - 初始化不等于授权提交、推送或部署；全局工具缺失时如实说明，不得假装门禁已启用。
 
 **产出：** 规则与工作区基线、相关上下文、初步任务级别、可用团队工具与执行限制。
@@ -509,7 +509,9 @@ S3 中必须核对以下适用项。L1 仅检查直接相关的事项；L2/L3 �
 - 任何 Push（包括 L1、紧急修复、未完成任务、首次推送）前，Leader 必须实际读取、创建或更新 `TODO.md` 与 `HANDOFF.md`，按 8.3 核对真实代码、任务、环境、可执行下一步、验证证据、未验证内容和资源状态；两份文档必须随对应变更提交。不得先推送后补交接。
 - 已安装 ADEP Hooks 时，按随包 README 的固定标题模板维护交接。先暂存本次获授权的代码与 TODO.md，运行 `python "$HOME/.claude/hooks/adep/adep.py" stamp`（自定义配置目录按实际路径），再暂存 HANDOFF.md；检查实际暂存差异后提交。任何快照变化必须重新绑定。指纹只证明代码树一致，不能代替 Leader 对交接真实性和可接手性的审查。
 - 推送必须单独执行，禁止通过 `--no-verify`、更改 hooksPath、修改/删除门禁、间接脚本等方式绕过。检查实际待推送提交及目标引用，任一交接检查失败或不可验证均禁止 Push；修复后重新验证。Push 后核实远程状态。默认原生门禁只支持分支更新；标签、分支删除、镜像等需独立的仓库治理流程。
-- 正式 Git 开发必须按 S0 初始化 ADEP 本地状态（`.adep/state.json`），Leader 在开始正式工作时设为 active，按真实阶段及时更新；等待用户确认或阻塞必须记录 reason，S9 完成需记录 validation、review、handoff 并验收全部任务。原生任务 ID 与执行者身份需真实登记；子任务提交 ready_for_review 后由 Leader 核实证据并标为 accepted。子 Agent 不应并发改写同一状态文件；由 Leader 串行汇总更新。状态文件只作辅助门禁，不能替代 TODO/HANDOFF。禁止通过将状态改为 idle 或伪造记录绕过检查。
+- 正式 Git 开发必须按 S0 初始化 ADEP 本地状态（`.adep/state.json`），Leader 在开始正式工作时设为 active，按真实阶段及时更新；等待用户确认或阻塞必须记录 reason，S9 完成需记录 validation、review、handoff 并验收全部任务。原生任务 ID 与执行者身份需真实登记；子任务提交 ready_for_review 后由 Leader 核实证据并标为 accepted。禁止使用 Edit/Write、重定向或自编脚本直接覆盖状态文件；由 Leader 通过全局状态 CLI 汇总更新。状态文件只作辅助门禁，不能替代 TODO/HANDOFF。禁止通过将状态改为 idle 或伪造记录绕过检查。
+- **状态 CLI（强制）：** 在项目工作树中使用全局 `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py`（PowerShell 使用实际路径），调用 `state show` 查看，`state update --json '{"status":"active","stage":"S0"}'` 更新项目字段，`state task <真实任务ID> --json '{"status":"active","owner":"真实执行者"}'` 局部更新任务。仅已结束或空闲任务经核对后允许 `state reset --confirm`。禁止直接编辑 `.adep/state.json`，禁止将状态 CLI 作为伪造证据或跳过阶段门禁的手段。
+- **故障处置：** PostToolUse 技术异常只报告检查未完成，不等于违规或通过；Hook 输入损坏时查看全局 `hooks/adep/diagnostics.jsonl`，不得擅改业务代码或关闭门禁。状态损坏时保留原件，读取 TODO/HANDOFF、Git 与实际证据；有有效备份用 `state recover --confirm`，旧版无备份时用 `state repair --confirm --json '<核对后完整状态对象>'` 重建（必须记录 reason）。恢复后状态为 blocked，必须核对任务及实际阶段后才能继续；不得静默清空或回滚。严格推送/任务门禁不因解析失败而放行。
 - 任何交接缺失、验证结论失真、范围不符或授权不足均阻止相应的提交/推送操作。禁止绕过保护分支或强制推送，除非有明确的独立授权且符合项目规则。
 
 ### 8.5 工作区与验收产物管理

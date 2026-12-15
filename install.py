@@ -116,6 +116,9 @@ def repo_check(directory: Path) -> None:
     ignored = subprocess.run(['git','-C',str(root),'check-ignore','-q','--','.adep/state.json'], timeout=15, check=False)
     if ignored.returncode != 0:
         raise GateError('本地状态未正确排除；请修复 ignore 规则。')
+    temporary = subprocess.run(['git','-C',str(root),'check-ignore','-q','--','.adep/.state.json-check.tmp'], timeout=15, check=False)
+    if temporary.returncode != 0:
+        raise GateError('状态原子写入临时文件未正确排除；由 Leader 执行 repo . --init 升级本地排除规则。')
     print('【ADEP】项目初始化结构检查通过：',root,'；交接内容及真实运行仍需独立验收。')
 
 
@@ -173,9 +176,11 @@ def repo_install(directory: Path, init: bool) -> None:
         exclude = exclude if exclude.is_absolute() else root / exclude
         exclude.parent.mkdir(parents=True,exist_ok=True)
         previous = exclude.read_text(encoding='utf-8') if exclude.exists() else ''
-        if '/.adep/state.json' not in previous.splitlines():
+        # 原子替换期间的临时文件也必须排除，避免并发 git add 误入库。
+        missing = [pattern for pattern in ('/.adep/state.json','/.adep/.state.json-*.tmp') if pattern not in previous.splitlines()]
+        if missing:
             with exclude.open('a',encoding='utf-8') as out:
-                out.write('\n/.adep/state.json\n')
+                out.write('\n'+'\n'.join(missing)+'\n')
         print('已初始化缺失模板（未自动填充、暂存或提交）；请填写真实内容。')
         repo_check(root)
 

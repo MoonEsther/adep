@@ -204,18 +204,105 @@ class GateTests(unittest.TestCase):
         config=Path(self.env['CLAUDE_CONFIG_DIR']); rules=config/'CLAUDE.md'
         rules.write_text('original rules',encoding='utf-8')
         self.ok(sys.executable,str(BASE/'install.py'),'global')
-        self.assertIn('ADEP v1.1',rules.read_text(encoding='utf-8'))
+        self.assertIn('ADEP v1.2',rules.read_text(encoding='utf-8'))
         self.assertTrue(any(p.read_text(encoding='utf-8')=='original rules' for p in config.glob('CLAUDE.md.adep-backup-*')))
 
     def test_install_merge_idempotent(self):
         """重复安装不产生重复 Hook，也不删除无关配置。"""
         path=Path(self.env['CLAUDE_CONFIG_DIR'])/'settings.json'
-        s=json.loads(path.read_text(encoding='utf-8')); s['model']='example'; s['hooks']['PreToolUse'].append({'matcher':'Read','hooks':[{'type':'command','command':'echo custom'}]})
+        s=json.loads(path.read_text(encoding='utf-8'))
+        # 模拟 v1.1 未附带事件名的全局配置，验证升级不会残留重复入口。
+        for event, groups in s['hooks'].items():
+            for group in groups:
+                for h in group['hooks']:
+                    h['command'] = h['command'].removesuffix(' '+event)
+        s['model']='example'; s['hooks']['PreToolUse'].append({'matcher':'Read','hooks':[{'type':'command','command':'echo custom'}]})
         path.write_text(json.dumps(s),encoding='utf-8')
         self.ok(sys.executable,str(BASE/'install.py'),'global')
         result=json.loads(path.read_text(encoding='utf-8'))
         self.assertEqual(result['model'],'example'); self.assertEqual(len(result['hooks']['PreToolUse']),2)
         self.assertTrue(any('echo custom'==g['hooks'][0]['command'] for g in result['hooks']['PreToolUse']))
+        self.assertTrue(result['hooks']['PreToolUse'][-1]['hooks'][0]['command'].endswith('claude PreToolUse'))
+        self.assertEqual(self.cmd('git','check-ignore','-q','.adep/.state.json-check.tmp').returncode,0)
+
+
+    def test_malformed_hook_input(self):
+        """长输入损坏时根据配置事件分类，提醒不冒充通过，推送前仍阻断。"""
+        raw = '{"content":"' + '中' * 30000 + '" broken}'
+        for event, expected in [('PostToolUse', 0), ('PreToolUse', 2), ('SessionStart', 0)]:
+            p = self.cmd(sys.executable, str(SCRIPT), 'claude', event, payload=raw)
+            self.assertEqual(p.returncode, expected, p.stderr)
+            self.assertIn('Hook 输入', p.stdout + p.stderr)
+            self.assertNotIn('中' * 10, p.stdout + p.stderr)
+        self.assertIn('additionalContext', self.cmd(sys.executable, str(SCRIPT), 'claude', 'PostToolUse', payload=raw).stdout)
+
+    def test_bom_and_unicode_input(self):
+        """UTF-8 BOM 与长中文、特殊字符输入不应产生假门禁错误。"""
+        self.set_state(stage='S2')
+        data = {'cwd': str(self.repo), 'hook_event_name': 'PostToolUse', 'tool_input': {'file_path': str(self.repo/'app.py'), 'content': '中\\\"\n' * 10000}}
+        p = self.cmd(sys.executable, str(SCRIPT), 'claude', 'PostToolUse', payload='\ufeff'+json.dumps(data, ensure_ascii=False))
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn('additionalContext', p.stdout)
+
+    def test_invalid_state_advisory_and_strict(self):
+        """坏状态不冒充规则违规，编辑后提示、任务验收仍拒绝；不静默重置。"""
+        path = self.repo/'.adep/state.json'
+        raw = b'{"status": broken}'
+        path.write_bytes(raw)
+        p = self.hook('PostToolUse', tool_input={'file_path': str(self.repo/'app.py')})
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn('state.json', p.stdout)
+        p = self.hook('TaskCompleted', task_id='1')
+        self.assertEqual(p.returncode, 2); self.assertIn('state.json', p.stderr)
+        self.assertEqual(path.read_bytes(), raw)
+        log = Path(self.env['CLAUDE_CONFIG_DIR'])/'hooks/adep/diagnostics.jsonl'
+        self.assertTrue(log.is_file())
+        self.assertNotIn('broken', log.read_text(encoding='utf-8'))
+
+    def test_state_cli_concurrent_updates(self):
+        """多个进程同时登记不同任务，不丢失更新或产生半截 JSON。"""
+        from concurrent.futures import ThreadPoolExecutor
+        self.ok(sys.executable, str(SCRIPT), 'state', 'update', '--json', '{"status":"active","stage":"S4"}')
+        def add(i):
+            return self.cmd(sys.executable, str(SCRIPT), 'state', 'task', str(i), '--json', json.dumps({'owner':f'worker-{i}','status':'active'}))
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for p in pool.map(add, range(12)):
+                self.assertEqual(p.returncode, 0, p.stderr)
+        s = json.loads(self.ok(sys.executable, str(SCRIPT), 'state', 'show'))
+        self.assertEqual(set(s['tasks']), {str(i) for i in range(12)})
+        self.assertEqual(s['stage'], 'S4')
+        self.assertEqual(self.cmd('git','status','--porcelain').stdout.strip(), '')
+
+    def test_state_recovery(self):
+        """保留损坏原件，显式恢复有效备份并标记阻塞，不伪造完成。"""
+        self.ok(sys.executable, str(SCRIPT), 'state','update','--json','{"status":"active","stage":"S4"}')
+        self.ok(sys.executable, str(SCRIPT), 'state','update','--json','{"stage":"S5"}')
+        path = self.repo/'.adep/state.json'; path.write_bytes(b'{broken')
+        p = self.cmd(sys.executable, str(SCRIPT), 'state','recover')
+        self.assertEqual(p.returncode, 2); self.assertEqual(path.read_bytes(), b'{broken')
+        self.ok(sys.executable, str(SCRIPT), 'state','recover','--confirm')
+        s = json.loads(path.read_text(encoding='utf-8'))
+        self.assertEqual(s['status'], 'blocked'); self.assertEqual(s['stage'], 'S4')
+        self.assertTrue(list((self.repo/'.git/adep').glob('state.corrupt-*')))
+
+    def test_repair_without_backup(self):
+        """旧版没有备份时，必须显式按交接重建，原件保留并标记阻塞。"""
+        path = self.repo/'.adep/state.json'; path.write_bytes(b'{broken')
+        p = self.cmd(sys.executable, str(SCRIPT), 'state','recover','--confirm')
+        self.assertEqual(p.returncode, 2); self.assertEqual(path.read_bytes(), b'{broken')
+        new = {'status':'active','stage':'S6','tasks':{'1':{'status':'active','owner':'worker'}},'reason':'根据真实交接重建，验证尚未完成'}
+        self.ok(sys.executable, str(SCRIPT), 'state','repair','--confirm','--json',json.dumps(new))
+        s = json.loads(path.read_text(encoding='utf-8'))
+        self.assertEqual(s['status'],'blocked'); self.assertIn('1',s['tasks'])
+        self.assertTrue(list((self.repo/'.git/adep').glob('state.corrupt-*')))
+
+    def test_config_event_hint(self):
+        """每个 Hook 显式传入事件名，避免输入损坏时无法识别提醒型事件。"""
+        settings = json.loads((Path(self.env['CLAUDE_CONFIG_DIR'])/'settings.json').read_text(encoding='utf-8'))
+        for event, groups in settings['hooks'].items():
+            self.assertTrue(groups[0]['hooks'][0]['command'].endswith('claude '+event))
+        p = self.cmd(sys.executable,str(SCRIPT),'claude','PreToolUse',payload=json.dumps({'hook_event_name':'PostToolUse','cwd':str(self.repo)}))
+        self.assertEqual(p.returncode,2)
 
 
 if __name__=='__main__':

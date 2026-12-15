@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.0-beta.1 — 2026-12-15
+
+- Distinguish malformed hook stdin from damaged project state; parse UTF-8 bytes with BOM support.
+- Explicit event arguments make PostToolUse diagnostics advisory even for malformed payloads; strict push and task checks remain.
+- Add locked, atomic state CLI, previous-valid backup, explicit recovery and repair, and metadata-only diagnostics.
+- Preserve existing project state and the one-command global upgrade.
+- Add malformed input, Unicode, event mismatch, concurrent updates and recovery tests.
+
 ## v1.1.0-beta.1 — 2026-12-15
 
 First public beta, packaged from the ADEP v1.1 Final local distribution.

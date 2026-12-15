@@ -35,3 +35,7 @@ The `stamp` command uses `git write-tree` and hashes the sorted NUL-delimited re
 Global installation copies the rules, settings, shared implementation, installer and templates to the Claude configuration directory. SessionStart only reminds the Leader to check/initialize the actual repository. The initializer preserves existing documents and third-party hooks, and excludes local state using Git's local exclude configuration. Worktrees share the native hook but maintain independent state. Conflicts must be resolved explicitly.
 
 For installation, lifecycle details, failure behavior and rollback, see [the complete guide](installation.zh-CN.md). For normative requirements, refer to [CLAUDE.md](../CLAUDE.md).
+
+## v1.2 state and diagnostics
+
+State changes use a CLI with per-worktree process locks, patch merging and atomic replacement. The previous valid state and corrupt copies are stored in the worktree Git metadata directory, not committed. The Leader remains the single owner of workflow state; this is not an independent authorization or transition engine. Hook stdin is decoded strictly as UTF-8 (BOM accepted); PostToolUse reports technical failures as advisory context, while strict gates retain fail-closed behavior. Metadata-only diagnostic logs are local to the global Claude configuration.

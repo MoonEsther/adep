@@ -12,6 +12,7 @@ dist/
 
 # Local ADEP / Claude state and configuration backups
 .adep/state.json
+.adep/.state.json-*.tmp
 .claude/settings.local.json
 *.adep-backup-*
 *.adep-tmp

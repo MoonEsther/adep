@@ -4,7 +4,7 @@
 
 [简体中文](README.zh-CN.md) · [Installation guide (中文)](docs/installation.zh-CN.md) · [Workflow](docs/workflow.md) · [Architecture](docs/architecture.md)
 
-![Release](https://img.shields.io/badge/release-v1.1.0--beta.1-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![License](https://img.shields.io/badge/license-MIT-green)
+![Release](https://img.shields.io/badge/release-v1.2.0--beta.1-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![License](https://img.shields.io/badge/license-MIT-green)
 
 ADEP is a development protocol for AI coding agents. The current implementation integrates **Claude Code and Git** using a global instruction file, lifecycle hooks, a project-local task state, and a native Git pre-push hook. It is not an official Anthropic or OpenAI product.
 
@@ -35,6 +35,10 @@ Use `python3` instead if needed. The installer backs up existing global `CLAUDE.
 Restart Claude Code, run `/hooks`, and verify the events are registered. Then open a disposable Git project and give Claude a development task. The Leader should check the project in S0 and initialize missing project files itself. Read-only conversations do not initialize a project. Conflicts with existing Git hooks or insufficient permissions must be resolved, not bypassed.
 
 The shipped protocol uses Simplified Chinese for collaboration, comments and logs and defaults to the name Devin. These are user-configurable conventions; the implementation's document headings are currently Chinese. The English README does not imply an English-language protocol implementation.
+
+## Upgrade to v1.2
+
+Run the same global installation command and restart Claude Code. The update distinguishes malformed hook input from damaged project state, accepts UTF-8 BOM, reports advisory PostToolUse failures without claiming successful validation, and provides a locked, atomic state CLI with explicit backup recovery and repair. Existing push checks remain unchanged. See the [installation guide](docs/installation.zh-CN.md).
 
 ## How it works
 
