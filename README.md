@@ -1,0 +1,117 @@
+# ADEP — Agentic Development Execution Protocol
+
+**Leader-driven software development, with evidence-based quality gates and resumable handoffs.**
+
+[简体中文](README.zh-CN.md) · [Installation guide (中文)](docs/installation.zh-CN.md) · [Workflow](docs/workflow.md) · [Architecture](docs/architecture.md)
+
+![Release](https://img.shields.io/badge/release-v1.1.0--beta.1-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![License](https://img.shields.io/badge/license-MIT-green)
+
+ADEP is a development protocol for AI coding agents. The current implementation integrates **Claude Code and Git** using a global instruction file, lifecycle hooks, a project-local task state, and a native Git pre-push hook. It is not an official Anthropic or OpenAI product.
+
+The project starts from a simple premise: writing code is not the same as delivering verified software. A Leader agent manages requirements, design, delegation, integration, review and delivery; implementation agents carry out bounded tasks when the environment supports them.
+
+## Features
+
+- **S0–S9 workflow:** context loading, requirements, investigation, design, planning, documentation/tests, implementation, runtime verification, review and delivery.
+- **G0–G9 and D1–D4 gates:** explicit workflow and team acceptance rules, including mandatory delegation of suitable L3 work when subagents are available.
+- **One-time global installation:** the Leader initializes each project under its granted permissions; no per-project setup is expected from the user during routine use.
+- **Zero-cost handoff as a goal:** `TODO.md`, `HANDOFF.md`, and optional `TODO-FIN.md` retain task progress and next steps across sessions.
+- **Two-layer push protection:** Claude Code preflight plus native Git validation of the actual references being pushed. A SHA-256 fingerprint binds the staged tracked tree, including TODO, to HANDOFF (excluding HANDOFF itself).
+- **Local lifecycle checks:** eight Claude Code hook events, task evidence checks, and separate local state for each worktree.
+- **No third-party Python dependencies.**
+
+## Quick start
+
+Requirements: Python 3.10+, Git, Claude Code with the configured hooks supported (recommended v2.1.295+); Windows additionally needs Git for Windows / Git Bash.
+
+Clone or download this repository, open a terminal in its root, and run:
+
+```bash
+python install.py global
+```
+
+Use `python3` instead if needed. The installer backs up existing global `CLAUDE.md` and `settings.json`, installs ADEP rules, merges the eight hook events, and deploys the project initializer and templates under the Claude configuration directory. It preserves unrelated hooks and settings. **The global instruction file is replaced by default.** To retain your own instruction file and merge ADEP rules yourself, use `python install.py global --keep-claude`.
+
+Restart Claude Code, run `/hooks`, and verify the events are registered. Then open a disposable Git project and give Claude a development task. The Leader should check the project in S0 and initialize missing project files itself. Read-only conversations do not initialize a project. Conflicts with existing Git hooks or insufficient permissions must be resolved, not bypassed.
+
+The shipped protocol uses Simplified Chinese for collaboration, comments and logs and defaults to the name Devin. These are user-configurable conventions; the implementation's document headings are currently Chinese. The English README does not imply an English-language protocol implementation.
+
+## How it works
+
+```mermaid
+flowchart TD
+    U[User request] --> L[Leader: S0–S3 context, analysis and design]
+    L --> C{Key decision required?}
+    C -->|Yes| Y[User confirmation]
+    C -->|No| P[S4 plan and delegate]
+    Y --> P
+    P --> T[S5 docs and failing tests]
+    T --> I[S6 implementation]
+    I --> V[S7 integration and runtime verification]
+    V --> R[S8 independent review]
+    R --> G{Gates passed?}
+    G -->|No| L
+    G -->|Yes| H[S9 handoff and delivery]
+    H --> A{Push authorized?}
+    A -->|Yes| B[Commit fresh handoff and snapshot]
+    B --> N[Claude preflight + Git pre-push]
+    A -->|No| D[Local delivery]
+    N --> D
+```
+
+ADEP does not create agents by itself. The instruction protocol tells the Leader to use the host's actual agent tools and to verify results. Lifecycle hooks check the recorded task state, not whether every claim in a report is true.
+
+## Hooks
+
+| Event | Purpose |
+| --- | --- |
+| `SessionStart` | Recover context and remind the Leader to initialize a project |
+| `PreToolUse` | Preflight recognized Git push commands |
+| `PreCompact` | Check handoff structure and preserve recovery guidance |
+| `TaskCompleted` | Check recorded task evidence |
+| `SubagentStop` | Check registered agents' results |
+| `Stop` | Check final delivery status; allow genuine blocking/confirmation stops |
+| `PostToolUse` | Warn about identifiable edit/diff and stage issues |
+| `TeammateIdle` | Check registered team members' task status |
+| Git `pre-push` | Check the actual pushed commit snapshots and handoff updates |
+
+The Leader should update both handoff documents before every push, stage the relevant code and TODO, run `adep.py stamp`, stage HANDOFF, commit, and then push only if authorized. See the [detailed guide](docs/installation.zh-CN.md) for exact commands, templates, worktrees and configuration recovery.
+
+## Tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Tests use isolated temporary Git repositories and simulated Claude Code event payloads. The [test record](TEST-RESULTS.md) documents the original Linux run and release checks. GitHub Actions is configured for Linux, macOS and Windows with Python 3.10 and 3.13; results from actual hosted runners will be available after publication.
+
+## Current status and limitations
+
+**Public beta, not a production security boundary.**
+
+- The protocol requires the Leader to maintain state; the hooks do not enforce every S0–S9 transition or independently verify test evidence and agent delegation.
+- Native Git hooks can be bypassed by a user with local configuration or execution access. Enforce mandatory remote policy on the server if required; branch protection/CI controls merging, not every push.
+- The default native gate accepts branch pushes; tags, branch deletion and mirror pushes require separate governance. Complex shell or indirect commands are not fully recognized by preflight.
+- Real Claude Code end-to-end tests, Windows/macOS client integration and compatibility with other workflow plugins have not yet been verified. Test in a disposable project first.
+- SessionStart exposes limited handoff excerpts to the model. Do not store secrets or unnecessary personal data in those documents.
+- Configuration rollback is documented in the [installation guide](docs/installation.zh-CN.md#6-卸载或回滚); there is no standalone automated uninstall command in this release.
+
+## Project files
+
+| File | Description |
+| --- | --- |
+| `CLAUDE.md` | Complete development protocol, in Simplified Chinese |
+| `settings.json` | Global Claude Code hook configuration |
+| `install.py` | Global installation and repository initialization/checks |
+| `hooks/adep.py` | Shared gate implementation |
+| `templates/` | Project handoff and local state templates |
+| `tests/` | Integration and regression tests |
+| `docs/` | Architecture, workflow and usage guides |
+
+For maintainers: [Publishing guide (中文)](docs/publishing.zh-CN.md).
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and [CHANGELOG.md](CHANGELOG.md).
+
+## License and credits
+
+MIT — see [LICENSE](LICENSE). ADEP was developed from the project originator's engineering rules with AI-assisted design and implementation. Claude Code and Git are independent upstream tools; no endorsement is implied.

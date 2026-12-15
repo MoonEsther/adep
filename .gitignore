@@ -1,0 +1,28 @@
+# Python local artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+
+# Local ADEP / Claude state and configuration backups
+.adep/state.json
+.claude/settings.local.json
+*.adep-backup-*
+*.adep-tmp
+
+# Secrets and local editor files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

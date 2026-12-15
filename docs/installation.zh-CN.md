@@ -1,0 +1,120 @@
+# ADEP Hooks v1.1 — 最终版 安装与使用
+
+本包面向 Claude Code + Git。保留上一版 Leader 强制委派与 S0–S9 工作流，并修正所有 Push 前无例外交接的要求。使用 Python 3.10+ 标准库与 Git，无 pip 依赖。Windows 需要 Git for Windows / Git Bash；Linux、macOS 使用 shell。推荐 Claude Code ≥ 2.1.295（`onFailure: block` 支持版本）。实际安装前执行 `claude --version`、`git --version`、`python --version`。本包没有在真实 Claude Code 或 Windows 客户端运行，测试仅覆盖 Python/Git 及模拟事件。
+
+## 1. 安装
+
+解压后，在解压目录执行一次（Windows 可用 `python` 或 `py -3`，Linux/macOS 可用 `python3`）：
+
+```bash
+python install.py global
+```
+
+该命令安装全局 CLAUDE.md、合并八类 Hook 配置，并将校验脚本、项目初始化工具和模板一并部署到 `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/`。备份已有 settings.json 和有差异的 CLAUDE.md；默认以本包协议替换全局 CLAUDE.md，请将原规则中仍需保留的自定义内容合并回来。如需保留原规则自行合并，运行 `python install.py global --keep-claude`。其他 Hook、模型及权限配置保留。不执行 commit 或 push。
+
+**以后不需要用户逐项目安装。** Leader 收到正式开发需求，在 S0 识别 Git 工作树后自主运行全局工具（以下是 AI 执行的命令，不是用户的重复安装步骤）：
+
+```bash
+python "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/install.py" repo . --check
+# 缺失时由 Leader 在权限范围内执行：
+python "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/install.py" repo . --init
+python "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/install.py" repo . --check
+```
+
+Python 3.10+；PowerShell 使用实际配置目录的绝对路径。命令可从项目子目录执行。只读问答及非 Git 项目不创建文件；SessionStart 只提示，不自动写入。所有正式 Git 开发（包括 L1）初始化缺失的 TODO.md、HANDOFF.md、本地状态与原生 Hook；TODO-FIN.md 按需归档时创建。已有文件保留，模板须填入真实内容。Leader 将状态设为 active，维护真实阶段。`--check` 仅验证初始化结构，不代替验收。已有第三方 Hook、自定义 hooksPath 或权限冲突时不得覆盖，须安全处理；状态已被跟踪时须先解决。Git worktree 共享原生 Hook，各自初始化独立状态。初始化不授予提交和推送权限。
+
+重启 Claude Code，输入 `/hooks` 确认 8 个事件均已加载。普通 Bash 命令应正常执行；如果 Python/脚本/Hook 崩溃，PreToolUse 的 `onFailure: block` 会阻止 Bash/PowerShell（不仅是 Push），请修复安装，不要关闭门禁继续推送。独立检查脚本：`python -m unittest discover -s tests -v`（在解压目录执行）。
+
+### 手动安装或合并
+
+推荐使用全局安装器；手动安装还须部署 `install.py` 与 `templates/` 到全局 `hooks/adep/`，并安装 CLAUDE.md。将 `hooks/adep.py` 复制至 `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py`，将包内 `settings.json` 的各事件合并到现有配置，不要覆盖其他设置。然后由 Leader 在 S0 按 `repo --init` 安装原生 Hook。已有 `core.hooksPath` 或第三方 `pre-push` 时安装脚本拒绝覆盖；需由仓库负责人手动串联：在有效 `pre-push` 中先将标准输入原样保存到临时文件，再分别以该文件作为 stdin 调用已有检查器和 `python /绝对路径/adep.py git-pre-push "$@"`，任意非零即退出，最后清理临时文件。确保有效 Hook 内含 `ADEP_NATIVE_HOOK` 标记，保留原有逻辑并设置执行权限；不要仅添加标记而不实际调用脚本。不要使用共享 hooksPath 时不加审查地安装到所有仓库。
+
+## 2. 八种 Claude Code Hook 和一个 Git Hook
+
+| 事件 | 行为 | 作用范围 |
+|---|---|---|
+| SessionStart | 提示初始化；注入 TODO、HANDOFF 各最多 3500 字符及当前阶段提示 | 所有 Git 工作树；只读提示 |
+| PreToolUse | 识别 Bash/PowerShell 常见直接推送，检查原生 Hook、已提交交接和 HEAD 快照；拒绝复合推送和显式跳过 Hook | 全局；未安装原生 Hook 的仓库也拒绝识别到的推送 |
+| PreCompact | 手动压缩前检查交接结构；自动压缩保留恢复指令及缺失提示 | 活动状态项目；自动压缩不强拦截以免无法恢复 |
+| TaskCompleted | 检查真实任务 ID 是否登记、结果、范围、验证及剩余事项 | 活动状态项目；待验收可完成原生任务，但不等于 Leader 已验收 |
+| SubagentStop | 检查已登记代理是否提交成果/证据；未登记只读代理不拦截 | 活动状态项目；继续回合保护避免无限循环 |
+| Stop | 检查 Leader 是否到 S9、全部任务 accepted 及交接/验证/审查证据；待确认/阻塞可停 | 活动状态项目；继续回合保护不宣称完全强制 |
+| PostToolUse | Edit/Write/MultiEdit 后检查可识别文件的 Git diff --check，提醒阶段越界 | 活动状态项目；仅提醒，不回滚或声称撤销已完成的编辑 |
+| TeammateIdle | 检查已登记团队成员任务；真实阻塞有说明时允许空闲 | 活动状态项目；团队功能启用才可能触发 |
+| Git pre-push | 逐条读取实际本地/远程引用与对象 ID，验证提交内交接、快照及两份文档更新 | 已安装原生 Hook 的仓库，适用于人和 AI 的常规 Git 推送 |
+
+## 3. 每次 Push 的实际流程（无任务级别豁免）
+
+1. 更新真实 TODO.md 与 HANDOFF.md，使用模板固定二级标题（不可保留待填写、待补充等占位内容）。Leader 审查真实文件路径、命令、结果、状态、权限及下一步；模板和脚本无法判断这些语义是否真实。
+2. 明确用户授权、查看 Git 差异，暂存本次应提交的代码与 TODO.md，不包含无关用户变更。
+3. 执行 `stamp`，将暂存区所有跟踪文件（包括 TODO.md，但不含 HANDOFF.md 自身）的 Git 树条目绑定为 SHA256。任何后续暂存区变更都可能使指纹失效；必须重新绑定，避免新代码未交接。只在已暂存快照上绑定，不自动暂存、不提交。
+4. 暂存 HANDOFF.md；查看暂存区差异，确认授权后提交，再检查已提交版本。
+5. 单独执行已授权的 `git push`，核实远程结果。
+
+```bash
+# 示例：在项目根目录执行，具体业务文件请换为实际已授权路径
+ git status --short
+ git add path/to/changed-file TODO.md
+ python "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py" stamp
+ git add HANDOFF.md
+ git diff --cached --stat
+ git diff --cached
+ # 确认授权后执行
+ git commit -m "feat: 实现功能并同步交接"
+ python "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py" check
+ git push
+```
+
+PowerShell 用 `$env:CLAUDE_CONFIG_DIR` 或 `$HOME/.claude/hooks/adep/adep.py` 的实际路径，不要直接使用 Bash 参数展开语法。`check` 仅检查 HEAD 已提交快照，实际推送仍由原生 Hook 检查。已有远程分支必须相对真实远程旧提交更新两份交接；远程旧对象本地缺失时先 fetch。首次推送按最新提交及其父节点检查两份文档是否更新，因此从旧分支直接创建远程分支也可能需要专门提交一次新的交接。无引用更新的 no-op push 检查 HEAD 快照，但无需无意义地创建提交。非 HEAD 分支可由原生 Hook 直接校验；Claude 预检额外要求当前 HEAD 也具备有效交接（保守设计，必要时切换实际待推送分支）。默认不支持标签、删除引用、镜像推送；这类操作需要另外设计并获授权，不应关闭 Hook 来处理。
+
+## 4. Leader 状态与任务证据
+
+`.adep/state.json` 是每个工作树的本地辅助状态，不进入 Git，也不替代跨会话 TODO/HANDOFF。初始化为 `idle`，只读问答可以保持 idle。正式任务开始时由 Leader 写入 `active` 与真实阶段；结束前用 `completed`/`S9`，等用户确认或遇到真实阻塞时用 `awaiting_confirmation`/`blocked` 并填写 reason。恢复会话时依据仓库文档核对状态。禁止为了放行而提前设置完成或 idle。
+
+示例（仅示意字段，不得把示例当成实际证据）：
+
+```json
+{
+  "status": "active",
+  "stage": "S6",
+  "reason": "",
+  "validation": "",
+  "review": "",
+  "handoff": "",
+  "tasks": {
+    "1": {
+      "owner": "backend-implementer",
+      "agent_id": "实际运行时返回的代理ID",
+      "scope": "app/api/upload.py, tests/test_upload.py",
+      "status": "active",
+      "result": "",
+      "validation": "",
+      "remaining": "尚未执行验证"
+    }
+  }
+}
+```
+
+- 任务键应使用 Claude Task 工具的真实任务 ID；`owner` 用真实 teammate_name 或可唯一关联的 agent_type，已知 agent_id 时优先记录实际 ID。不要虚构标识。普通子 Agent 不一定关联 Task 工具，请使用真实代理身份登记；如果未登记，退出检查不会自动把它识别为该任务。
+- 实现者先提供实际成果、路径、验证命令与结果、剩余事项；Leader 汇总为 `ready_for_review`，核对 diff 和实际证据后改 `accepted`。`TaskCompleted` 允许待验收成果进入原生任务完成状态，但 ADEP 最终 Stop 仍要求 accepted；真实阻塞使用任务 status `blocked` 与 remaining 中的原因/解阻条件，不能作为已验收。
+- S9 的 validation、review、handoff 填真实命令/结果、审查结论、交接位置；不要填占位符或假证据。状态字段的内容检查不是自动执行测试。不得从状态或文档提取任意命令自动执行。
+- 同一工作树默认只有一个 Leader 管理状态，避免多个会话复用相同任务 ID 或并发写状态。并行 Agent 在各自文件边界工作，Leader 串行汇总；独立 worktree 的状态不自动同步，需在其工作树登记相关任务，或由 Leader 在主工作树验证真实结果。
+- `Stop`/`SubagentStop` 遇到 stop_hook_active 时允许结束回合以避免死循环；这不是验收通过。`TeammateIdle` 若任务无法继续应显式记录真实 blocked 原因。事件缺失、用户中断、平台错误时不保证运行这些门禁。
+
+## 5. 约束边界与安全说明
+
+- Git 原生 Hook 基于实际推送提交的内容与 SHA256，不受 upstream 缺失、显式目标分支影响；它不能证明交接中的文字和测试结果是真实的，也不证明代码满足业务需求。指纹可由有写权限的人重新生成，并非签名。
+- Claude Hook 不是 shell 沙箱；复杂 Shell、别名、变量展开、间接脚本、MCP/其他 Git 客户端等不保证识别。原生 Hook 仍可被 `--no-verify`、hooksPath 改动或删除绕过。需要不可绕过的门禁时，用远程 pre-receive 或保护分支 + CI（CI 阻止合并不等于阻止推送）；本包未部署服务端门禁。
+- PreToolUse 的匹配对复杂/带引号示例命令可能保守误拦截；将真实推送单独执行。PostToolUse 不是代码语义审查，不能覆盖所有通过 Bash 写文件的情况。生命周期状态必须由 Agent 正确维护；没有独立的完整状态机禁止所有非法 S0–S9 跳转，也没有自动启动/派遣 Agent 的 Hook，强制委派由 CLAUDE.md 执行。
+- Hook 读取本地交接，SessionStart 会把有限文档内容提供给模型。交接中禁止记录密钥、令牌、密码或不必要的隐私数据。脚本不上传文件、不联网、不调用第三方服务；Git push 本身按正常 Git 行为运行。
+
+## 6. 卸载或回滚
+
+先保留当前配置备份，再按需恢复 `CLAUDE.md.adep-backup-*` 和 `settings.json.adep-backup-*`，或只移除 ADEP 的各事件入口；避免覆盖后来新增的配置。重启 Claude Code。单仓库 Git 原生 Hook 只有确认文件为 ADEP 安装且无其他用户修改时，才可由仓库管理员移除；保留 TODO/HANDOFF 和项目历史。卸载是用户管理操作，不是允许开发 Agent 为通过门禁而执行的步骤。
+
+## 7. 官方接口参考
+
+- Claude Code Hooks reference: https://code.claude.com/docs/en/hooks （事件、输入、退出码、onFailure、matcher）
+- Git githooks: https://git-scm.com/docs/githooks#_pre_push （实际推送引用输入）
+
+测试详情见 `../TEST-RESULTS.md`。未在你的实际客户端安装；请先在测试仓库完成一次端到端推送验证，再用于正式项目。

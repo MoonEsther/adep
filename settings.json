@@ -1,0 +1,105 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if python3 -c \"import sys; sys.exit(sys.version_info < (3, 10))\" >/dev/null 2>&1; then PY=python3; else PY=python; fi; \"$PY\" \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py\" claude",
+            "shell": "bash",
+            "timeout": 30
+          }
+        ],
+        "matcher": "startup|resume|clear|compact"
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if python3 -c \"import sys; sys.exit(sys.version_info < (3, 10))\" >/dev/null 2>&1; then PY=python3; else PY=python; fi; \"$PY\" \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py\" claude",
+            "shell": "bash",
+            "timeout": 120,
+            "onFailure": "block"
+          }
+        ],
+        "matcher": "Bash|PowerShell"
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if python3 -c \"import sys; sys.exit(sys.version_info < (3, 10))\" >/dev/null 2>&1; then PY=python3; else PY=python; fi; \"$PY\" \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py\" claude",
+            "shell": "bash",
+            "timeout": 30
+          }
+        ],
+        "matcher": "manual|auto"
+      }
+    ],
+    "TaskCompleted": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if python3 -c \"import sys; sys.exit(sys.version_info < (3, 10))\" >/dev/null 2>&1; then PY=python3; else PY=python; fi; \"$PY\" \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py\" claude",
+            "shell": "bash",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if python3 -c \"import sys; sys.exit(sys.version_info < (3, 10))\" >/dev/null 2>&1; then PY=python3; else PY=python; fi; \"$PY\" \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py\" claude",
+            "shell": "bash",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if python3 -c \"import sys; sys.exit(sys.version_info < (3, 10))\" >/dev/null 2>&1; then PY=python3; else PY=python; fi; \"$PY\" \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py\" claude",
+            "shell": "bash",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if python3 -c \"import sys; sys.exit(sys.version_info < (3, 10))\" >/dev/null 2>&1; then PY=python3; else PY=python; fi; \"$PY\" \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py\" claude",
+            "shell": "bash",
+            "timeout": 30
+          }
+        ],
+        "matcher": "Edit|Write|MultiEdit"
+      }
+    ],
+    "TeammateIdle": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if python3 -c \"import sys; sys.exit(sys.version_info < (3, 10))\" >/dev/null 2>&1; then PY=python3; else PY=python; fi; \"$PY\" \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py\" claude",
+            "shell": "bash",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,37 @@
+# Architecture / 架构
+
+ADEP 当前是 Claude Code + Git 的本地治理工具，不是独立 Agent 运行时。
+
+```mermaid
+flowchart TD
+    R[Global CLAUDE.md] --> L[Leader / Claude Code]
+    L --> A[Host agent tools]
+    L --> I[Global installer and repo initializer]
+    I --> P[Project TODO and HANDOFF]
+    I --> S[Worktree local state]
+    L --> C[Claude lifecycle hooks]
+    C --> E[Shared adep.py validator]
+    P --> E
+    S --> E
+    G[Native Git pre-push] --> E
+    E --> T[Actual Git commit trees]
+```
+
+| Layer | Source | Boundary |
+| --- | --- | --- |
+| Protocol | `CLAUDE.md` | Defines Leader and team duties; host agent follows it |
+| Installer | `install.py` | Global configuration, project template and native hook initialization; no push authorization |
+| Lifecycle | `settings.json`, `hooks/adep.py` | Checks recorded tasks and recognized events, not all possible tool operations |
+| Local state | `.adep/state.json` | Per-worktree coordination; not a tamper-proof authority |
+| Handoff | `TODO.md`, `HANDOFF.md` | Tracked project continuity; validation of structure is not validation of truth |
+| Native gate | Git `pre-push` | Checks actual ref/commit data and snapshot; does not replace server security |
+
+## Snapshot
+
+The `stamp` command uses `git write-tree` and hashes the sorted NUL-delimited recursive tree entries, excluding root `HANDOFF.md` itself. TODO is included, and the hash is written into HANDOFF. The pre-push validator reads the actual commit tree and requires the matching fingerprint and relevant handoff updates. This binds tracked content, not untracked files, runtime behavior, or the truth of narrative evidence.
+
+## Initialization and isolation
+
+Global installation copies the rules, settings, shared implementation, installer and templates to the Claude configuration directory. SessionStart only reminds the Leader to check/initialize the actual repository. The initializer preserves existing documents and third-party hooks, and excludes local state using Git's local exclude configuration. Worktrees share the native hook but maintain independent state. Conflicts must be resolved explicitly.
+
+For installation, lifecycle details, failure behavior and rollback, see [the complete guide](installation.zh-CN.md). For normative requirements, refer to [CLAUDE.md](../CLAUDE.md).

@@ -1,0 +1,82 @@
+# ADEP — 智能体研发执行协议
+
+**让 AI 不仅能编写代码，还能组织、验证并持续交付软件。**
+
+[English](README.md) · [详细安装与使用](docs/installation.zh-CN.md) · [开发流程](docs/workflow.md) · [架构说明](docs/architecture.md)
+
+![版本](https://img.shields.io/badge/release-v1.1.0--beta.1-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![许可证](https://img.shields.io/badge/license-MIT-green)
+
+ADEP（Agentic Development Execution Protocol）是一套面向 AI 编程智能体的研发执行协议。当前落地平台为 Claude Code + Git，通过全局提示词、生命周期 Hooks、项目状态与 Git 原生门禁，将需求、设计、实现、验证、审查和交接连接起来。
+
+## 核心能力
+
+- S0–S9 研发主流程、G0–G9 主流程门禁、D1–D4 团队门禁。
+- Leader 负责技术决策、任务拆解、真实委派、证据验收及整体交付；具备代理工具时，L3 可拆分复杂任务必须委派，并安排独立审查。
+- 一次全局安装，Leader 在正式开发时自主初始化各项目，遇到权限或已有 Hook 冲突时安全处理。
+- 文档先行、TDD、实际运行验证、代码与架构审查及失败回退。
+- TODO / HANDOFF / TODO-FIN 零成本交接目标，跨会话恢复真实状态。
+- 每次 Push 前双层交接门禁，SHA256 快照绑定防止已绑定交接与后续代码变更不一致。
+- 8 类 Claude Code Hooks、Git 原生 pre-push，以及每个 worktree 独立的本地状态。
+
+## 快速安装
+
+要求 Python 3.10+、Git 和支持相关 Hook 的 Claude Code（建议 v2.1.295+）；Windows 需要 Git for Windows / Git Bash。
+
+下载或克隆本仓库，在根目录执行：
+
+```bash
+python install.py global
+```
+
+**只需全局安装一次。** 安装器会备份原配置、安装全局 CLAUDE.md、合并 settings.json，并部署校验脚本、初始化工具和模板。默认替换全局规则；希望保留自己的规则并手动合并时使用 `--keep-claude`。其他 Hook 和无关配置保留。
+
+重启 Claude Code，运行 `/hooks` 查看事件。随后在测试项目中提出开发需求，由 Leader 在 S0 自行检查并初始化项目。不要求用户重复安装；初始化不等于获得提交、推送授权。
+
+详细命令、PowerShell 使用方法、交接模板、第三方 Hook 冲突、Worktree、快照及配置回滚说明见[完整使用指南](docs/installation.zh-CN.md)。
+
+## 开发流程
+
+```mermaid
+flowchart TD
+    A[用户需求] --> B[S0–S3 上下文与技术方案]
+    B --> C{必要决策已确认?}
+    C -->|否| D[用户确认]
+    D --> E[S4 Leader 拆解与委派]
+    C -->|是| E
+    E --> F[S5 文档和失败测试]
+    F --> G[S6 实现]
+    G --> H[S7 真实运行验证]
+    H --> I[S8 独立审查]
+    I --> J{通过门禁?}
+    J -->|否| B
+    J -->|是| K[S9 交接与交付]
+    K --> L[已授权 Push 前双层交接检查]
+```
+
+失败按根因回到相应阶段，不要求所有失败都重走全部流程。无可用 Agent 工具时按协议降级，不能虚构委派。全局协议默认采用 Devin 协作名称和简体中文工程规范；可按需要调整个人偏好，但脚本要求的交接标题暂为中文。
+
+## 测试与发布状态
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+当前为 **v1.1.0-beta.1 公开测试版**。已有 Linux 实际 Git 测试及模拟事件用例；GitHub Actions 提供 Linux、Windows、macOS 测试矩阵，运行结果以仓库实际 CI 为准。尚未完成真实 Claude Code 客户端端到端验证及其他插件兼容性验证。
+
+提示词不等同于不可绕过的状态机；本地 Hooks 不是安全沙箱，也不能证明交接文字或测试证据的真实性。标签、删除引用、镜像推送默认不支持。需要强制远程策略时应独立配置服务端检查。
+
+## 其他文档
+
+| 文档 | 内容 |
+| --- | --- |
+| [CLAUDE.md](CLAUDE.md) | 完整全局研发协议 |
+| [安装与使用指南](docs/installation.zh-CN.md) | 全量中文操作说明 |
+| [架构说明](docs/architecture.md) | 分层、状态和信任边界 |
+| [开发流程](docs/workflow.md) | 阶段和 Leader 职责 |
+| [测试记录](TEST-RESULTS.md) | 已执行的测试与限制 |
+| [首次发布指南](docs/publishing.zh-CN.md) | GitHub 仓库创建与发布步骤 |
+| [版本记录](CHANGELOG.md) | 公开发布变更 |
+| [贡献指南](CONTRIBUTING.md) | 反馈、测试、PR 规范 |
+| [安全说明](SECURITY.md) | 安全问题报告与配置风险 |
+
+MIT 许可证，详见 [LICENSE](LICENSE)。项目源于发起人制定的工程规则，并借助 AI 完成体系化设计与实现。与 Anthropic、OpenAI 或 Git 项目无官方隶属关系。
