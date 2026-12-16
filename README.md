@@ -2,9 +2,9 @@
 
 **Leader-driven software development, with evidence-based quality gates and resumable handoffs.**
 
-[简体中文](README.zh-CN.md) · [Installation guide (中文)](docs/installation.zh-CN.md) · [Workflow](docs/workflow.md) · [Architecture](docs/architecture.md)
+[简体中文](README.zh-CN.md) · [Installation guide (中文)](docs/installation.zh-CN.md) · [Workflow](docs/workflow.md) · [Design discipline](docs/decision.zh-CN.md) · [Architecture](docs/architecture.md)
 
-![Release](https://img.shields.io/badge/release-v1.2.0--beta.1-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![License](https://img.shields.io/badge/license-MIT-green)
+![Release](https://img.shields.io/badge/release-v1.3.0--beta.1-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![License](https://img.shields.io/badge/license-MIT-green)
 
 ADEP is a development protocol for AI coding agents. The current implementation integrates **Claude Code and Git** using a global instruction file, lifecycle hooks, a project-local task state, and a native Git pre-push hook. It is not an official Anthropic or OpenAI product.
 
@@ -12,6 +12,9 @@ The project starts from a simple premise: writing code is not the same as delive
 
 ## Features
 
+- **R0–R7 reasoning and decision discipline:** problem framing, evidence, root cause, alternatives, counterexamples and independent pre-implementation critique; also applies to substantial read-only technical questions.
+- **Design gate:** newly classified L2/L3 Git tasks must register structured design evidence before advancing to S4–S9; legacy active states remain compatible.
+- **Worktree policy:** default isolation for L2, mandatory isolation for L3 where available, separate write workspaces for parallel implementers.
 - **S0–S9 workflow:** context loading, requirements, investigation, design, planning, documentation/tests, implementation, runtime verification, review and delivery.
 - **G0–G9 and D1–D4 gates:** explicit workflow and team acceptance rules, including mandatory delegation of suitable L3 work when subagents are available.
 - **One-time global installation:** the Leader initializes each project under its granted permissions; no per-project setup is expected from the user during routine use.
@@ -36,18 +39,20 @@ Restart Claude Code, run `/hooks`, and verify the events are registered. Then op
 
 The shipped protocol uses Simplified Chinese for collaboration, comments and logs and defaults to the name Devin. These are user-configurable conventions; the implementation's document headings are currently Chinese. The English README does not imply an English-language protocol implementation.
 
-## Upgrade to v1.2
+## Upgrade to v1.3
 
-Run the same global installation command and restart Claude Code. The update distinguishes malformed hook input from damaged project state, accepts UTF-8 BOM, reports advisory PostToolUse failures without claiming successful validation, and provides a locked, atomic state CLI with explicit backup recovery and repair. Existing push checks remain unchanged. See the [installation guide](docs/installation.zh-CN.md).
+Run the same global installation command and restart Claude Code. This release adds evidence-driven technical decisions, a Critic Agent role and a structured design gate. It retains v1.2 behavior that distinguishes malformed hook input from damaged project state, accepts UTF-8 BOM, reports advisory PostToolUse failures without claiming successful validation, and provides a locked, atomic state CLI with explicit backup recovery and repair. Existing push checks remain unchanged. See the [installation guide](docs/installation.zh-CN.md).
 
 ## How it works
 
 ```mermaid
 flowchart TD
     U[User request] --> L[Leader: S0–S3 context, analysis and design]
-    L --> C{Key decision required?}
-    C -->|Yes| Y[User confirmation]
-    C -->|No| P[S4 plan and delegate]
+    L --> X[R0–R7 evidence, alternatives and critique]
+    X --> C{Design gate passed and key decision required?}
+    C -->|Not passed| X
+    C -->|Passed, confirmation needed| Y[User confirmation]
+    C -->|Passed, no confirmation needed| P[S4 plan and delegate]
     Y --> P
     P --> T[S5 docs and failing tests]
     T --> I[S6 implementation]
@@ -74,8 +79,8 @@ ADEP does not create agents by itself. The instruction protocol tells the Leader
 | `PreCompact` | Check handoff structure and preserve recovery guidance |
 | `TaskCompleted` | Check recorded task evidence |
 | `SubagentStop` | Check registered agents' results |
-| `Stop` | Check final delivery status; allow genuine blocking/confirmation stops |
-| `PostToolUse` | Warn about identifiable edit/diff and stage issues |
+| `Stop` | Check final delivery and applicable design record; allow genuine blocking/confirmation stops |
+| `PostToolUse` | Warn about identifiable edit/diff, stage and missing design records |
 | `TeammateIdle` | Check registered team members' task status |
 | Git `pre-push` | Check the actual pushed commit snapshots and handoff updates |
 
@@ -93,7 +98,7 @@ Tests use isolated temporary Git repositories and simulated Claude Code event pa
 
 **Public beta, not a production security boundary.**
 
-- The protocol requires the Leader to maintain state; the hooks do not enforce every S0–S9 transition or independently verify test evidence and agent delegation.
+- The design CLI and Stop check structure, not the truth of facts or the quality of reasoning. They gate registered L2/L3 tasks, not all tool writes. Legacy active records without a level are retained for migration. Independent critique, worktree policy and read-only analysis are instruction-level obligations. The hooks do not enforce every S0–S9 transition or independently verify agent calls.
 - Native Git hooks can be bypassed by a user with local configuration or execution access. Enforce mandatory remote policy on the server if required; branch protection/CI controls merging, not every push.
 - The default native gate accepts branch pushes; tags, branch deletion and mirror pushes require separate governance. Complex shell or indirect commands are not fully recognized by preflight.
 - Real Claude Code end-to-end tests, Windows/macOS client integration and compatibility with other workflow plugins have not yet been verified. Test in a disposable project first.

@@ -204,7 +204,7 @@ class GateTests(unittest.TestCase):
         config=Path(self.env['CLAUDE_CONFIG_DIR']); rules=config/'CLAUDE.md'
         rules.write_text('original rules',encoding='utf-8')
         self.ok(sys.executable,str(BASE/'install.py'),'global')
-        self.assertIn('ADEP v1.2',rules.read_text(encoding='utf-8'))
+        self.assertIn('ADEP v1.3',rules.read_text(encoding='utf-8'))
         self.assertTrue(any(p.read_text(encoding='utf-8')=='original rules' for p in config.glob('CLAUDE.md.adep-backup-*')))
 
     def test_install_merge_idempotent(self):
@@ -262,7 +262,7 @@ class GateTests(unittest.TestCase):
     def test_state_cli_concurrent_updates(self):
         """多个进程同时登记不同任务，不丢失更新或产生半截 JSON。"""
         from concurrent.futures import ThreadPoolExecutor
-        self.ok(sys.executable, str(SCRIPT), 'state', 'update', '--json', '{"status":"active","stage":"S4"}')
+        self.ok(sys.executable, str(SCRIPT), 'state', 'update', '--json', '{"status":"active","stage":"S4","level":"L1"}')
         def add(i):
             return self.cmd(sys.executable, str(SCRIPT), 'state', 'task', str(i), '--json', json.dumps({'owner':f'worker-{i}','status':'active'}))
         with ThreadPoolExecutor(max_workers=6) as pool:
@@ -275,7 +275,7 @@ class GateTests(unittest.TestCase):
 
     def test_state_recovery(self):
         """保留损坏原件，显式恢复有效备份并标记阻塞，不伪造完成。"""
-        self.ok(sys.executable, str(SCRIPT), 'state','update','--json','{"status":"active","stage":"S4"}')
+        self.ok(sys.executable, str(SCRIPT), 'state','update','--json','{"status":"active","stage":"S4","level":"L1"}')
         self.ok(sys.executable, str(SCRIPT), 'state','update','--json','{"stage":"S5"}')
         path = self.repo/'.adep/state.json'; path.write_bytes(b'{broken')
         p = self.cmd(sys.executable, str(SCRIPT), 'state','recover')
@@ -303,6 +303,112 @@ class GateTests(unittest.TestCase):
             self.assertTrue(groups[0]['hooks'][0]['command'].endswith('claude '+event))
         p = self.cmd(sys.executable,str(SCRIPT),'claude','PreToolUse',payload=json.dumps({'hook_event_name':'PostToolUse','cwd':str(self.repo)}))
         self.assertEqual(p.returncode,2)
+
+
+    def design_record(self):
+        """构造隔离测试中的设计记录，不作为实际业务审查证据。"""
+        return {
+            'problem': '当前 app.py 输出固定结果，需求要求更改输出。',
+            'constraints': '保留现有 Python 入口及调用契约。',
+            'facts': [{'source': 'app.py:1', 'result': '现有入口为 print(1)'}],
+            'root_cause': '固定输出与目标行为不同。',
+            'alternatives': [{'option': '保持现状', 'tradeoff': '无法满足新输出需求'},
+                             {'option': '局部修改', 'tradeoff': '满足需求且不引入新依赖'}],
+            'decision': '选择局部修改，保持已有入口。',
+            'counterexamples': '其他调用方依赖旧输出时需评估兼容性。',
+            'uncertainty': '仅验证隔离示例，未发现关键未知事项。',
+            'verification': '运行 python app.py 并检查实际输出。',
+            'review_mode': 'self', 'review_ref': '隔离测试无实际子代理，采用自查。',
+            'review_findings': '核对入口与输出契约，检查无需新增模块。',
+            'resolution': '采用最小修改，兼容要求已纳入验收。',
+            'critical_open': []}
+
+    def design_cli(self, record):
+        """调用实际设计记录命令，保留错误输出及退出码。"""
+        return self.cmd(sys.executable, str(SCRIPT), 'state', 'design', '--json', json.dumps(record, ensure_ascii=False))
+
+    def design_start(self, level='L2'):
+        """进入设计阶段并登记真实测试任务级别。"""
+        self.ok(sys.executable, str(SCRIPT), 'state', 'update', '--json', json.dumps({'status':'active','stage':'S3','level':level}))
+
+    def test_design_gate_required(self):
+        """L2/L3 未登记设计证据不能进入 S4–S9，失败不修改状态。"""
+        self.design_start()
+        before = (self.repo/'.adep/state.json').read_bytes()
+        for stage in ('S4','S6','S9'):
+            p = self.cmd(sys.executable,str(SCRIPT),'state','update','--json',json.dumps({'stage':stage}))
+            self.assertEqual(p.returncode,2,p.stderr)
+            self.assertIn('设计',p.stderr)
+            self.assertEqual((self.repo/'.adep/state.json').read_bytes(),before)
+        p=self.design_cli(self.design_record())
+        self.assertEqual(p.returncode,0,p.stderr)
+        self.ok(sys.executable,str(SCRIPT),'state','design-check')
+        self.ok(sys.executable,str(SCRIPT),'state','update','--json','{"stage":"S4"}')
+
+    def test_design_gate_rejects_invalid(self):
+        """缺失事实、重复方案、占位审查或未解决重要问题均不得通过。"""
+        self.design_start('L3')
+        for field,value in [('facts',[]),('alternatives',[{'option':'相同','tradeoff':'成本低'}]*2),
+                            ('review_ref','待填写'),('critical_open',['尚未处理的架构缺陷']),('review_mode','unknown')]:
+            with self.subTest(field=field):
+                record=self.design_record(); record[field]=value
+                p=self.design_cli(record)
+                self.assertEqual(p.returncode,2,p.stderr)
+        self.assertEqual(self.design_cli(self.design_record()).returncode,0)
+
+    def test_design_rollback_invalidates(self):
+        """回退需求或设计时自动废止旧记录，不能复用失效的审查。"""
+        self.design_start(); self.assertEqual(self.design_cli(self.design_record()).returncode,0)
+        self.ok(sys.executable,str(SCRIPT),'state','update','--json','{"stage":"S6"}')
+        self.ok(sys.executable,str(SCRIPT),'state','update','--json','{"stage":"S3"}')
+        self.assertEqual(self.cmd(sys.executable,str(SCRIPT),'state','design-check').returncode,2)
+        self.assertEqual(self.cmd(sys.executable,str(SCRIPT),'state','update','--json','{"stage":"S4"}').returncode,2)
+        self.assertEqual(self.design_cli(self.design_record()).returncode,0)
+        self.ok(sys.executable,str(SCRIPT),'state','update','--json','{"stage":"S4"}')
+
+    def test_design_level_and_legacy(self):
+        """新任务必须分级，L1 可快速通过；旧活动状态保留但新任务须登记。"""
+        p=self.cmd(sys.executable,str(SCRIPT),'state','update','--json','{"status":"active","stage":"S4"}')
+        self.assertEqual(p.returncode,2,p.stderr)
+        self.design_start('L1')
+        self.ok(sys.executable,str(SCRIPT),'state','update','--json','{"stage":"S4"}')
+        self.set_state(stage='S6')
+        self.assertEqual(self.hook('PostToolUse',tool_input={'file_path':str(self.repo/'app.py')}).returncode,0)
+        self.ok(sys.executable,str(SCRIPT),'state','update','--json','{"stage":"S0"}')
+        p=self.cmd(sys.executable,str(SCRIPT),'state','update','--json','{"stage":"S4"}')
+        self.assertEqual(p.returncode,2,p.stderr)
+
+    def test_design_old_idle_migration_and_no_downgrade(self):
+        """旧空闲状态开始新任务须分级；活动任务不得降低等级。"""
+        self.set_state(stage='S0', status='idle')
+        p=self.cmd(sys.executable,str(SCRIPT),'state','update','--json','{"status":"active","stage":"S4"}')
+        self.assertEqual(p.returncode,2,p.stderr)
+        self.design_start('L3')
+        p=self.cmd(sys.executable,str(SCRIPT),'state','update','--json','{"level":"L1"}')
+        self.assertEqual(p.returncode,2,p.stderr)
+        self.assertIn('降低级别',p.stderr)
+        self.assertEqual(self.design_cli(self.design_record()).returncode,0)
+        self.ok(sys.executable,str(SCRIPT),'state','update','--json','{"stage":"S4"}')
+
+    def test_design_stop_and_advisory(self):
+        """结构化记录缺失时不能完整交付，编辑后仍是提醒而非阻断。"""
+        self.set_state(stage='S9',status='completed',level='L3',validation='测试',review='审查',handoff='交接')
+        p=self.hook('Stop'); self.assertEqual(p.returncode,2,p.stderr); self.assertIn('设计',p.stderr)
+        self.set_state(stage='S6',level='L2')
+        p=self.hook('PostToolUse',tool_input={'file_path':str(self.repo/'app.py')})
+        self.assertEqual(p.returncode,0,p.stderr); self.assertIn('设计',p.stdout)
+        self.set_state(stage='S3',status='awaiting_confirmation',level='L3',reason='等待关键决策')
+        self.assertEqual(self.hook('Stop').returncode,0)
+
+    def test_design_recovery_requires_recheck(self):
+        """从旧备份恢复后不得直接复用设计通过记录继续正式实现。"""
+        self.design_start(); self.assertEqual(self.design_cli(self.design_record()).returncode,0)
+        self.ok(sys.executable,str(SCRIPT),'state','update','--json','{"stage":"S4"}')
+        self.ok(sys.executable,str(SCRIPT),'state','update','--json','{"stage":"S5"}')
+        (self.repo/'.adep/state.json').write_bytes(b'{broken')
+        self.ok(sys.executable,str(SCRIPT),'state','recover','--confirm')
+        p=self.cmd(sys.executable,str(SCRIPT),'state','update','--json','{"status":"active"}')
+        self.assertEqual(p.returncode,2,p.stderr)
 
 
 if __name__=='__main__':

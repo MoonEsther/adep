@@ -39,3 +39,7 @@ For installation, lifecycle details, failure behavior and rollback, see [the com
 ## v1.2 state and diagnostics
 
 State changes use a CLI with per-worktree process locks, patch merging and atomic replacement. The previous valid state and corrupt copies are stored in the worktree Git metadata directory, not committed. The Leader remains the single owner of workflow state; this is not an independent authorization or transition engine. Hook stdin is decoded strictly as UTF-8 (BOM accepted); PostToolUse reports technical failures as advisory context, while strict gates retain fail-closed behavior. Metadata-only diagnostic logs are local to the global Claude configuration.
+
+## v1.3 reasoning and design gate
+
+R0–R7 is an instruction-level discipline for both substantial technical discussions and S1–S3. The Leader records verified design evidence in handoff documents and uses `state design` to register structured evidence. `state update` checks new classified L2/L3 records before active/completed S4–S9 updates; `Stop` checks final delivery, and PostToolUse remains advisory. Rollback to earlier design phases, level changes and explicit recovery invalidate stale records. Legacy active states without a level remain compatible; new tasks must register level. The CLI does not authenticate claims, agent identity, or prove design correctness. Worktree isolation is a Leader policy, not a new tool sandbox. See [design guide](decision.zh-CN.md).

@@ -1,487 +1,361 @@
-# ADEP v1.2.0-beta.1 — 实际测试记录
+# ADEP v1.3.0-beta.1 — 实际测试记录
 
 - 环境：Linux / Python 3.13.5 / Git 2.47.3。
-- 方式：独立临时仓库，逐用例执行，最多 6 路并行；Claude Code 事件通过 stdin 模拟。无网络、无用户仓库写入。
-- 最终版本结果：22/22 通过；失败 0；未完成 0。
-- 复现命令：`python -m unittest discover -s tests -v`。
-- 修改前复现：长且损坏的 Hook JSON 在 PostToolUse 返回 2 并输出 `Expecting ',' delimiter`；新增测试在旧版失败，升级后验证提醒型处理。
-- 13 个原有 Git/交接与任务证据校验函数 AST 与 v1.1 完全一致，原有快照及 Push 门禁不放宽。
-- 新增并发测试：12 个独立进程通过 CLI 登记不同任务，验证无丢失且状态文件可解析。
-- 未验证：真实 Claude Code 客户端、Windows/macOS 及用户当前项目的实际损坏输入。无法确认截图的原始 JSON 来自 stdin 还是项目状态。Windows 锁与文件替换分支需由 CI 或本机测试验证。
+- 结果：29 个不同测试用例全部通过（22 个原有回归用例、7 个新增用例）。逐用例在独立临时仓库执行，分批并行；不访问网络，不写用户仓库。Claude Code 事件为模拟输入。
+- 复现：`python -m unittest discover -s tests -v`。本次以 `python -m unittest discover -s tests -p test_adep.py -k <用例名> -v` 分别运行，避免长任务整体超时。
+- RED：新增设计门禁用例在 v1.2 实现上运行失败（不接受 level 字段），随后实现设计记录校验，新增用例通过。
+- 测试期间进一步补强旧版空闲状态迁移；再次执行 6 个直接受该调整影响的设计用例，均通过。记录以下最新结果；其他已通过用例的证据保留，未声称最终字节版本完整串行重跑。
+- 源码核对：settings.json、install.py 与 v1.2 逐字节一致；原有 23 个顶层函数 AST 一致，3 个函数更新（validate_state、state_cli、lifecycle），新增 2 个设计校验函数。Git/交接/快照及任务证据核心校验未修改。
+- Python 编译检查通过；文档相对链接检查通过。
+- 限制：未在真实 Claude Code、Windows/macOS 或 Superpowers 环境验证。结构检查不能证明分析质量、证据真实性、真实代理调用或强制每次编辑。Worktree 规则由提示词约束，未新增专门的工具拦截。旧活动状态兼容迁移，不自动重置。
 
-## 最终用例原始输出
+## 逐用例实际输出
 
-### test_actual_non_head_ref — 通过
+### test_actual_non_head_ref
 
 ```text
 test_actual_non_head_ref (test_adep.GateTests.test_actual_non_head_ref)
 原生门禁读取实际引用，而不是误检当前 HEAD。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 11.920s
+Ran 1 test in 38.961s
 
 OK
 ```
 
-### test_bom_and_unicode_input — 通过
+### test_bom_and_unicode_input
 
 ```text
 test_bom_and_unicode_input (test_adep.GateTests.test_bom_and_unicode_input)
 UTF-8 BOM 与长中文、特殊字符输入不应产生假门禁错误。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 9.416s
+Ran 1 test in 32.229s
 
 OK
 ```
 
-### test_config_event_hint — 通过
+### test_config_event_hint
 
 ```text
 test_config_event_hint (test_adep.GateTests.test_config_event_hint)
 每个 Hook 显式传入事件名，避免输入损坏时无法识别提醒型事件。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 10.179s
+Ran 1 test in 34.641s
 
 OK
 ```
 
-### test_dirty_docs — 通过
+### test_design_gate_rejects_invalid
+
+```text
+test_design_gate_rejects_invalid (test_adep.GateTests.test_design_gate_rejects_invalid)
+缺失事实、重复方案、占位审查或未解决重要问题均不得通过。 ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 71.192s
+
+OK
+```
+
+### test_design_gate_required
+
+```text
+test_design_gate_required (test_adep.GateTests.test_design_gate_required)
+L2/L3 未登记设计证据不能进入 S4–S9，失败不修改状态。 ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 87.577s
+
+OK
+```
+
+### test_design_level_and_legacy
+
+```text
+test_design_level_and_legacy (test_adep.GateTests.test_design_level_and_legacy)
+新任务必须分级，L1 可快速通过；旧活动状态保留但新任务须登记。 ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 74.613s
+
+OK
+```
+
+### test_design_old_idle_migration_and_no_downgrade
+
+```text
+test_design_old_idle_migration_and_no_downgrade (test_adep.GateTests.test_design_old_idle_migration_and_no_downgrade)
+旧空闲状态开始新任务须分级；活动任务不得降低等级。 ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 69.456s
+
+OK
+```
+
+### test_design_recovery_requires_recheck
+
+```text
+test_design_recovery_requires_recheck (test_adep.GateTests.test_design_recovery_requires_recheck)
+从旧备份恢复后不得直接复用设计通过记录继续正式实现。 ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 64.730s
+
+OK
+```
+
+### test_design_rollback_invalidates
+
+```text
+test_design_rollback_invalidates (test_adep.GateTests.test_design_rollback_invalidates)
+回退需求或设计时自动废止旧记录，不能复用失效的审查。 ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 60.073s
+
+OK
+```
+
+### test_design_stop_and_advisory
+
+```text
+test_design_stop_and_advisory (test_adep.GateTests.test_design_stop_and_advisory)
+结构化记录缺失时不能完整交付，编辑后仍是提醒而非阻断。 ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 30.196s
+
+OK
+```
+
+### test_dirty_docs
 
 ```text
 test_dirty_docs (test_adep.GateTests.test_dirty_docs)
 工作区交接修改未提交时拒绝推送。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 8.503s
+Ran 1 test in 25.330s
 
 OK
 ```
 
-### test_first_push_and_update — 通过
+### test_first_push_and_update
 
 ```text
 test_first_push_and_update (test_adep.GateTests.test_first_push_and_update)
 首次无 upstream 推送及后续完整交接推送成功。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 16.960s
+Ran 1 test in 37.982s
 
 OK
 ```
 
-### test_foreign_hook_preserved — 通过
+### test_foreign_hook_preserved
 
 ```text
 test_foreign_hook_preserved (test_adep.GateTests.test_foreign_hook_preserved)
 第三方门禁冲突时不覆盖，不创建项目模板。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 8.158s
+Ran 1 test in 23.977s
 
 OK
 ```
 
-### test_global_installer_bootstrap — 通过
+### test_global_installer_bootstrap
 
 ```text
 test_global_installer_bootstrap (test_adep.GateTests.test_global_installer_bootstrap)
 全局安装后不依赖解压目录，Leader 可初始化任意新仓库。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 23.066s
+Ran 1 test in 47.599s
 
 OK
 ```
 
-### test_global_rules_backup — 通过
+### test_global_rules_backup
 
 ```text
 test_global_rules_backup (test_adep.GateTests.test_global_rules_backup)
 安装协议时保留原全局规则备份，重复安装不丢失备份。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 11.379s
+Ran 1 test in 28.033s
 
 OK
 ```
 
-### test_install_merge_idempotent — 通过
+### test_install_merge_idempotent
 
 ```text
 test_install_merge_idempotent (test_adep.GateTests.test_install_merge_idempotent)
 重复安装不产生重复 Hook，也不删除无关配置。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 7.828s
+Ran 1 test in 22.995s
 
 OK
 ```
 
-### test_invalid_state_advisory_and_strict — 通过
+### test_invalid_state_advisory_and_strict
 
 ```text
 test_invalid_state_advisory_and_strict (test_adep.GateTests.test_invalid_state_advisory_and_strict)
 坏状态不冒充规则违规，编辑后提示、任务验收仍拒绝；不静默重置。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 15.796s
+Ran 1 test in 36.139s
 
 OK
 ```
 
-### test_malformed_hook_input — 通过
+### test_malformed_hook_input
 
 ```text
 test_malformed_hook_input (test_adep.GateTests.test_malformed_hook_input)
 长输入损坏时根据配置事件分类，提醒不冒充通过，推送前仍阻断。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 18.027s
+Ran 1 test in 50.670s
 
 OK
 ```
 
-### test_new_branch_without_update — 通过
+### test_new_branch_without_update
 
 ```text
 test_new_branch_without_update (test_adep.GateTests.test_new_branch_without_update)
 新分支最后提交没有更新交接时拒绝，即使没有 upstream。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 18.502s
+Ran 1 test in 49.288s
 
 OK
 ```
 
-### test_placeholder — 通过
+### test_placeholder
 
 ```text
 test_placeholder (test_adep.GateTests.test_placeholder)
 模板占位符不能用于打快照。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 13.008s
+Ran 1 test in 32.181s
 
 OK
 ```
 
-### test_pretool — 通过
+### test_pretool
 
 ```text
 test_pretool (test_adep.GateTests.test_pretool)
 检查独立 push、git.exe、复合命令、跳过 Hook 及普通 Bash。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 22.855s
+Ran 1 test in 90.441s
 
 OK
 ```
 
-### test_repair_without_backup — 通过
+### test_repair_without_backup
 
 ```text
 test_repair_without_backup (test_adep.GateTests.test_repair_without_backup)
 旧版没有备份时，必须显式按交接重建，原件保留并标记阻塞。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 12.569s
+Ran 1 test in 40.483s
 
 OK
 ```
 
-### test_session_and_compact — 通过
+### test_session_and_compact
 
 ```text
 test_session_and_compact (test_adep.GateTests.test_session_and_compact)
 读取交接、手动压缩阻断和自动压缩保留恢复指令。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 12.400s
+Ran 1 test in 46.857s
 
 OK
 ```
 
-### test_stale_after_commit — 通过
+### test_stale_after_commit
 
 ```text
 test_stale_after_commit (test_adep.GateTests.test_stale_after_commit)
 交接之后再提交代码，原生 Git 和 Claude 均拒绝。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 13.462s
+Ran 1 test in 61.562s
 
 OK
 ```
 
-### test_state_cli_concurrent_updates — 通过
+### test_state_cli_concurrent_updates
 
 ```text
 test_state_cli_concurrent_updates (test_adep.GateTests.test_state_cli_concurrent_updates)
 多个进程同时登记不同任务，不丢失更新或产生半截 JSON。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 20.080s
+Ran 1 test in 64.335s
 
 OK
 ```
 
-### test_state_recovery — 通过
+### test_state_recovery
 
 ```text
 test_state_recovery (test_adep.GateTests.test_state_recovery)
 保留损坏原件，显式恢复有效备份并标记阻塞，不伪造完成。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 18.164s
+Ran 1 test in 77.991s
 
 OK
 ```
 
-### test_stop_and_posttool — 通过
+### test_stop_and_posttool
 
 ```text
 test_stop_and_posttool (test_adep.GateTests.test_stop_and_posttool)
 Leader 未完成阻断，等待确认放行，S9 验收后通过，修改后给出提示。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 17.546s
+Ran 1 test in 66.126s
 
 OK
 ```
 
-### test_task_and_agents — 通过
+### test_task_and_agents
 
 ```text
 test_task_and_agents (test_adep.GateTests.test_task_and_agents)
 登记任务无证据时阻断，有证据后通过；未登记调查 Agent 放行。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 16.275s
+Ran 1 test in 74.878s
 
 OK
 ```
 
-### test_worktree_bootstrap — 通过
+### test_worktree_bootstrap
 
 ```text
 test_worktree_bootstrap (test_adep.GateTests.test_worktree_bootstrap)
 共享原生 Hook，工作树各自初始化独立状态。 ... ok
 
 ----------------------------------------------------------------------
-Ran 1 test in 9.569s
+Ran 1 test in 44.669s
 
 OK
 ```
 
-## v1.1 历史记录（以下非本次测试）
-
-# ADEP v1.1 — 实际测试记录
-
-- 测试环境：Linux / Python 3.13.5 / git version 2.47.3
-- 测试方法：每项 unittest 在独立临时 Git 工作树和裸远程仓库运行；模拟 Claude Code JSON 事件，不联网，不修改用户仓库。
-- 结果：15 项全部通过（每项单独执行，4 路并行）。新增初始化测试在修改前失败，修复后通过。
-- 复现命令：`python -m unittest discover -s tests -v`。
-- 未验证：真实 Claude Code 客户端、Windows/Git Bash、用户现有第三方 Hook 的实际串联、真实多 Agent 自动遵守流程。初始化由 Leader 按 S0 触发，非 Hook 自动执行；结构检查不能证明交接语义或真实测试结果。本地门禁不是不可绕过的安全边界。
-
-## 用例
-
-- [x] `test_actual_non_head_ref`
-- [x] `test_dirty_docs`
-- [x] `test_first_push_and_update`
-- [x] `test_foreign_hook_preserved`
-- [x] `test_global_installer_bootstrap`
-- [x] `test_global_rules_backup`
-- [x] `test_install_merge_idempotent`
-- [x] `test_new_branch_without_update`
-- [x] `test_placeholder`
-- [x] `test_pretool`
-- [x] `test_session_and_compact`
-- [x] `test_stale_after_commit`
-- [x] `test_stop_and_posttool`
-- [x] `test_task_and_agents`
-- [x] `test_worktree_bootstrap`
-
-## 原始输出
-
-```text
-test_actual_non_head_ref: 0
-test_actual_non_head_ref (test_adep.GateTests.test_actual_non_head_ref)
-原生门禁读取实际引用，而不是误检当前 HEAD。 ... ok
-
-----------------------------------------------------------------------
-Ran 1 test in 5.454s
-
-OK
-
-test_dirty_docs: 0
-test_dirty_docs (test_adep.GateTests.test_dirty_docs)
-工作区交接修改未提交时拒绝推送。 ... ok
-
-----------------------------------------------------------------------
-Ran 1 test in 4.379s
-
-OK
-
-test_first_push_and_update: 0
-test_first_push_and_update (test_adep.GateTests.test_first_push_and_update)
-首次无 upstream 推送及后续完整交接推送成功。 ... ok
-
-----------------------------------------------------------------------
-Ran 1 test in 6.168s
-
-OK
-
-test_foreign_hook_preserved: 0
-test_foreign_hook_preserved (test_adep.GateTests.test_foreign_hook_preserved)
-第三方门禁冲突时不覆盖，不创建项目模板。 ... ok
-
-----------------------------------------------------------------------
-Ran 1 test in 4.307s
-
-OK
-
-test_global_installer_bootstrap: 0
-test_global_installer_bootstrap (test_adep.GateTests.test_global_installer_bootstrap)
-全局安装后不依赖解压目录，Leader 可初始化任意新仓库。 ... ok
-
-----------------------------------------------------------------------
-Ran 1 test in 6.735s
-
-OK
-
-test_global_rules_backup: 0
-test_global_rules_backup (test_adep.GateTests.test_global_rules_backup)
-安装协议时保留原全局规则备份，重复安装不丢失备份。 ... ok
-
-----------------------------------------------------------------------
-Ran 1 test in 3.853s
-
-OK
-
-test_install_merge_idempotent: 0
-test_install_merge_idempotent (test_adep.GateTests.test_install_merge_idempotent)
-重复安装不产生重复 Hook，也不删除无关配置。 ... ok
-
-----------------------------------------------------------------------
-Ran 1 test in 3.853s
-
-OK
-
-test_new_branch_without_update: 0
-test_new_branch_without_update (test_adep.GateTests.test_new_branch_without_update)
-新分支最后提交没有更新交接时拒绝，即使没有 upstream。 ... ok
-
-----------------------------------------------------------------------
-Ran 1 test in 5.994s
-
-OK
-
-test_placeholder: 0
-test_placeholder (test_adep.GateTests.test_placeholder)
-模板占位符不能用于打快照。 ... ok
-
-----------------------------------------------------------------------
-Ran 1 test in 3.751s
-
-OK
-
-test_pretool: 0
-test_pretool (test_adep.GateTests.test_pretool)
-检查独立 push、git.exe、复合命令、跳过 Hook 及普通 Bash。 ... ok
-
-----------------------------------------------------------------------
-Ran 1 test in 10.200s
-
-OK
-
-test_session_and_compact: 0
-test_session_and_compact (test_adep.GateTests.test_session_and_compact)
-读取交接、手动压缩阻断和自动压缩保留恢复指令。 ... ok
-
-----------------------------------------------------------------------
-Ran 1 test in 5.596s
-
-OK
-
-test_stale_after_commit: 0
-test_stale_after_commit (test_adep.GateTests.test_stale_after_commit)
-交接之后再提交代码，原生 Git 和 Claude 均拒绝。 ... ok
-
-----------------------------------------------------------------------
-Ran 1 test in 5.960s
-
-OK
-
-test_stop_and_posttool: 0
-test_stop_and_posttool (test_adep.GateTests.test_stop_and_posttool)
-Leader 未完成阻断，等待确认放行，S9 验收后通过，修改后给出提示。 ... ok
-
-----------------------------------------------------------------------
-Ran 1 test in 6.760s
-
-OK
-
-test_task_and_agents: 0
-test_task_and_agents (test_adep.GateTests.test_task_and_agents)
-登记任务无证据时阻断，有证据后通过；未登记调查 Agent 放行。 ... ok
-
-----------------------------------------------------------------------
-Ran 1 test in 7.674s
-
-OK
-
-test_worktree_bootstrap: 0
-test_worktree_bootstrap (test_adep.GateTests.test_worktree_bootstrap)
-共享原生 Hook，工作树各自初始化独立状态。 ... ok
-
-----------------------------------------------------------------------
-Ran 1 test in 3.825s
-
-OK
-
-```
-
-
-## GitHub 公开版复验（2026-12-15）
-
-保留原运行时代码，重新执行完整测试集：`python -m unittest discover -s tests -v`。Linux / Python 3.13.5 / git version 2.47.3。退出码 0，15 项通过。以下为本次原始输出；Windows、macOS 及真实 Claude Code 集成尚未验证，新增 CI 尚未在 GitHub 运行。
-
-```text
-test_actual_non_head_ref (test_adep.GateTests.test_actual_non_head_ref)
-原生门禁读取实际引用，而不是误检当前 HEAD。 ... ok
-test_dirty_docs (test_adep.GateTests.test_dirty_docs)
-工作区交接修改未提交时拒绝推送。 ... ok
-test_first_push_and_update (test_adep.GateTests.test_first_push_and_update)
-首次无 upstream 推送及后续完整交接推送成功。 ... ok
-test_foreign_hook_preserved (test_adep.GateTests.test_foreign_hook_preserved)
-第三方门禁冲突时不覆盖，不创建项目模板。 ... ok
-test_global_installer_bootstrap (test_adep.GateTests.test_global_installer_bootstrap)
-全局安装后不依赖解压目录，Leader 可初始化任意新仓库。 ... ok
-test_global_rules_backup (test_adep.GateTests.test_global_rules_backup)
-安装协议时保留原全局规则备份，重复安装不丢失备份。 ... ok
-test_install_merge_idempotent (test_adep.GateTests.test_install_merge_idempotent)
-重复安装不产生重复 Hook，也不删除无关配置。 ... ok
-test_new_branch_without_update (test_adep.GateTests.test_new_branch_without_update)
-新分支最后提交没有更新交接时拒绝，即使没有 upstream。 ... ok
-test_placeholder (test_adep.GateTests.test_placeholder)
-模板占位符不能用于打快照。 ... ok
-test_pretool (test_adep.GateTests.test_pretool)
-检查独立 push、git.exe、复合命令、跳过 Hook 及普通 Bash。 ... ok
-test_session_and_compact (test_adep.GateTests.test_session_and_compact)
-读取交接、手动压缩阻断和自动压缩保留恢复指令。 ... ok
-test_stale_after_commit (test_adep.GateTests.test_stale_after_commit)
-交接之后再提交代码，原生 Git 和 Claude 均拒绝。 ... ok
-test_stop_and_posttool (test_adep.GateTests.test_stop_and_posttool)
-Leader 未完成阻断，等待确认放行，S9 验收后通过，修改后给出提示。 ... ok
-test_task_and_agents (test_adep.GateTests.test_task_and_agents)
-登记任务无证据时阻断，有证据后通过；未登记调查 Agent 放行。 ... ok
-test_worktree_bootstrap (test_adep.GateTests.test_worktree_bootstrap)
-共享原生 Hook，工作树各自初始化独立状态。 ... ok
-
-----------------------------------------------------------------------
-Ran 15 tests in 80.504s
-
-OK
-```

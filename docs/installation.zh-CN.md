@@ -1,4 +1,4 @@
-# ADEP Hooks v1.2 — 健壮性升级 安装与使用
+# ADEP v1.3 — 安装与使用
 
 本包面向 Claude Code + Git。保留上一版 Leader 强制委派与 S0–S9 工作流，并修正所有 Push 前无例外交接的要求。使用 Python 3.10+ 标准库与 Git，无 pip 依赖。Windows 需要 Git for Windows / Git Bash；Linux、macOS 使用 shell。推荐 Claude Code ≥ 2.1.295（`onFailure: block` 支持版本）。实际安装前执行 `claude --version`、`git --version`、`python --version`。本包没有在真实 Claude Code 或 Windows 客户端运行，测试仅覆盖 Python/Git 及模拟事件。
 
@@ -21,7 +21,7 @@ python "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/install.py" repo . --init
 python "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/install.py" repo . --check
 ```
 
-Python 3.10+；PowerShell 使用实际配置目录的绝对路径。命令可从项目子目录执行。只读问答及非 Git 项目不创建文件；SessionStart 只提示，不自动写入。所有正式 Git 开发（包括 L1）初始化缺失的 TODO.md、HANDOFF.md、本地状态与原生 Hook；TODO-FIN.md 按需归档时创建。已有文件保留，模板须填入真实内容。Leader 将状态设为 active，维护真实阶段。`--check` 仅验证初始化结构，不代替验收。已有第三方 Hook、自定义 hooksPath 或权限冲突时不得覆盖，须安全处理；状态已被跟踪时须先解决。Git worktree 共享原生 Hook，各自初始化独立状态。初始化不授予提交和推送权限。
+Python 3.10+；PowerShell 使用实际配置目录的绝对路径。命令可从项目子目录执行。只读问答及非 Git 项目不创建文件；SessionStart 只提示，不自动写入。所有正式 Git 开发（包括 L1）初始化缺失的 TODO.md、HANDOFF.md、本地状态与原生 Hook；TODO-FIN.md 按需归档时创建。已有文件保留，模板须填入真实内容。Leader 将状态设为 active，登记真实 level（L1/L2/L3），维护真实阶段；L2/L3 在 S3 通过设计记录门禁再进入 S4。`--check` 仅验证初始化结构，不代替验收。已有第三方 Hook、自定义 hooksPath 或权限冲突时不得覆盖，须安全处理；状态已被跟踪时须先解决。Git worktree 共享原生 Hook，各自初始化独立状态。初始化不授予提交和推送权限。
 
 重启 Claude Code，输入 `/hooks` 确认 8 个事件均已加载。普通 Bash 命令应正常执行；如果 Python/脚本/Hook 崩溃，PreToolUse 的 `onFailure: block` 会阻止 Bash/PowerShell（不仅是 Push），请修复安装，不要关闭门禁继续推送。独立检查脚本：`python -m unittest discover -s tests -v`（在解压目录执行）。
 
@@ -108,7 +108,7 @@ PowerShell 用 `$env:CLAUDE_CONFIG_DIR` 或 `$HOME/.claude/hooks/adep/adep.py` �
 ```bash
 ADEP="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py"
 python "$ADEP" state show
-python "$ADEP" state update --json '{"status":"active","stage":"S4"}'
+python "$ADEP" state update --json '{"status":"active","stage":"S0","level":"L2"}'
 python "$ADEP" state task 1 --json '{"owner":"worker","status":"active"}'
 ```
 
@@ -119,11 +119,17 @@ python "$ADEP" state task 1 --json '{"owner":"worker","status":"active"}'
 - 已损坏状态不得自动清空。先核对交接和实际代码。`python "$ADEP" state recover --confirm` 使用前一次有效备份，保留损坏原件并标为 blocked；如果 v1.1 从未生成备份，Leader 应根据 TODO/HANDOFF、Git 与真实任务构造完整状态 JSON（必须有真实 reason），以 `python "$ADEP" state repair --confirm --json '<完整JSON对象>'` 明确重建，保留原件并标为 blocked。恢复/重建之后仍要核实实际阶段及任务，不视为验收通过。
 - 不要通过手工删除 `.adep/state.json`、关闭 Hook 或设置 idle 来消除报错。若安装目录或已有自定义配置有变化，重新运行安装器，并核查备份中的自定义规则。
 
+### 4.2 v1.3 设计决策门禁与工作区
+
+请阅读 [分析与决策指南](decision.zh-CN.md)。新任务在 S0/S1 登记真实级别；L2/L3 在 S3 录入设计证据并通过 `state design-check` 后再推进 S4。已有 v1.2 活动状态不自动重置；重新设计时回退 S3，登记级别及实际证据。恢复/重建会清除可能失效的设计记录。已结束任务经核对后使用 `state reset --confirm` 开始新任务。CLI、原子写入与备份沿用现有安装，不需要重新初始化各项目。
+
+L2 默认使用独立 Worktree，L3 在环境及权限允许时必须使用；各并行写入 Agent 隔离，Leader 负责实际工作区初始化、集成与清理。此策略由提示词约束，不新增强制 Edit Hook，以避免误拦截只读分析、文档准备及已有工具流程。
+
 ## 5. 约束边界与安全说明
 
 - Git 原生 Hook 基于实际推送提交的内容与 SHA256，不受 upstream 缺失、显式目标分支影响；它不能证明交接中的文字和测试结果是真实的，也不证明代码满足业务需求。指纹可由有写权限的人重新生成，并非签名。
 - Claude Hook 不是 shell 沙箱；复杂 Shell、别名、变量展开、间接脚本、MCP/其他 Git 客户端等不保证识别。原生 Hook 仍可被 `--no-verify`、hooksPath 改动或删除绕过。需要不可绕过的门禁时，用远程 pre-receive 或保护分支 + CI（CI 阻止合并不等于阻止推送）；本包未部署服务端门禁。
-- PreToolUse 的匹配对复杂/带引号示例命令可能保守误拦截；将真实推送单独执行。PostToolUse 不是代码语义审查，不能覆盖所有通过 Bash 写文件的情况。生命周期状态必须由 Agent 正确维护；没有独立的完整状态机禁止所有非法 S0–S9 跳转，也没有自动启动/派遣 Agent 的 Hook，强制委派由 CLAUDE.md 执行。
+- PreToolUse 的匹配对复杂/带引号示例命令可能保守误拦截；将真实推送单独执行。PostToolUse 不是代码语义审查，不能覆盖所有通过 Bash 写文件的情况。生命周期状态必须由 Agent 正确维护；新任务的设计证据在 CLI 推进阶段及 Stop 时检查，但不证明事实、审查调用和论证真实，也不覆盖所有工具写入。没有独立的完整状态机禁止所有非法 S0–S9 跳转，也没有自动启动/派遣 Agent 的 Hook，强制委派由 CLAUDE.md 执行。
 - Hook 读取本地交接，SessionStart 会把有限文档内容提供给模型。交接中禁止记录密钥、令牌、密码或不必要的隐私数据。脚本不上传文件、不联网、不调用第三方服务；Git push 本身按正常 Git 行为运行。
 
 ## 6. 卸载或回滚

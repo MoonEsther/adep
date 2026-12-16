@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.3.0-beta.1 — 2026-12-16
+
+- Require evidence-based reasoning and decision discipline (R0–R7) for substantial technical questions and development designs.
+- Require independent pre-implementation critique for complex/high-risk decisions when subagents are available; document actual findings and resolution.
+- Add classified-task design record CLI and G3 structural checks on stage updates and final delivery; invalidate stale records on rollback, level changes and recovery.
+- Strengthen Worktree isolation policy, retaining explicit permission and safe serial fallback.
+- Preserve v1.2 concurrency-safe state handling, existing hook configuration, project initialization and all push/handoff checks.
+
 ## v1.2.0-beta.1 — 2026-12-15
 
 - Distinguish malformed hook stdin from damaged project state; parse UTF-8 bytes with BOM support.

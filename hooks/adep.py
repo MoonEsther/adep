@@ -22,6 +22,7 @@ STATE = '.adep/state.json'
 EVENTS = frozenset(('SessionStart', 'PreToolUse', 'PreCompact', 'TaskCompleted', 'SubagentStop', 'Stop', 'PostToolUse', 'TeammateIdle'))
 STATUSES = ('idle', 'active', 'awaiting_confirmation', 'blocked', 'completed')
 STAGES = tuple(f'S{i}' for i in range(10))
+LEVELS = ('unclassified', 'L1', 'L2', 'L3')
 TODO_SECTIONS = ('当前目标', '任务状态', '阻塞与验证结论', '工作区状态')
 HANDOFF_SECTIONS = ('当前目标与范围', '关键决策与约束', '任务进度', '立即执行步骤', '验收标准与验证证据', '阻塞与风险', '工作区与资源状态', '权限与交接边界')
 STAMP = re.compile(r'^代码快照 SHA256: ([a-f0-9]{64})\s*$', re.M)
@@ -207,6 +208,8 @@ def parse_json(raw: bytes, source: str) -> dict:
 def validate_state(value: dict, source: str = STATE) -> dict:
     """兼容旧状态结构；损坏记录不得当作空任务。"""
     if (value.get('status') not in STATUSES or value.get('stage') not in STAGES
+            or ('level' in value and value['level'] not in LEVELS)
+            or ('design' in value and not isinstance(value['design'], dict))
             or not isinstance(value.get('tasks'), dict)
             or any(not isinstance(t, dict) for t in value['tasks'].values())):
         raise DiagnosticError(source, '状态结构无效，请依据实际任务核对或显式恢复备份。')
@@ -293,12 +296,53 @@ def state_bytes(value: dict) -> bytes:
     return (json.dumps(validate_state(value), ensure_ascii=False, indent=2, allow_nan=False)+'\n').encode('utf-8')
 
 
+def design_errors(record: object) -> list[str]:
+    """检查可核对的设计证据结构；不能代替技术论证或独立核实。"""
+    if not isinstance(record, dict):
+        return ['尚未登记设计决策记录，请完成 R0–R7 后执行 state design。']
+    errors = []
+    fields = {'problem':'问题定义', 'constraints':'约束', 'root_cause':'本质或根因',
+              'decision':'决策理由', 'counterexamples':'反例', 'uncertainty':'不确定性',
+              'verification':'验证方案', 'review_ref':'独立审查调用或自查理由',
+              'review_findings':'审查发现', 'resolution':'审查分歧处置'}
+    for key, label in fields.items():
+        if not has_text(record.get(key)) or record[key].strip().lower() in ('无', '暂无', 'none', 'n/a', '通过', 'ok'):
+            errors.append(f'设计记录缺少实际{label}（{key}）。')
+    facts = record.get('facts')
+    if not isinstance(facts, list) or not facts or any(not isinstance(f, dict) or not all(has_text(f.get(k)) for k in ('source','result')) for f in facts):
+        errors.append('设计记录必须包含可定位的事实来源及实际发现（facts）。')
+    alternatives = record.get('alternatives')
+    if (not isinstance(alternatives, list) or len(alternatives) < 2
+            or any(not isinstance(a, dict) or not all(has_text(a.get(k)) for k in ('option','tradeoff')) for a in alternatives)
+            or len({a['option'].strip().casefold() for a in alternatives}) < 2):
+        errors.append('设计记录必须比较至少两个不同选择及其取舍；可比较保持现状或拒绝该方案。')
+    if record.get('review_mode') not in ('independent','self'):
+        errors.append('设计审查必须明确为 independent 或 self，并记录真实依据。')
+    if record.get('critical_open') != []:
+        errors.append('设计记录仍有未关闭的重要问题，或缺少 critical_open 清单；不得进入实现。')
+    return errors
+
+
+def check_design(current: dict, *, legacy_ok: bool = False) -> None:
+    """新任务必须分级；L2/L3 的 G3 依赖完整设计记录，旧活动任务兼容迁移。"""
+    level = current.get('level')
+    if level is None and legacy_ok:
+        return
+    if level not in ('L1','L2','L3'):
+        raise GateError('设计门禁：请先登记真实任务级别 level（L1/L2/L3）。')
+    if level in ('L2','L3'):
+        errors = design_errors(current.get('design'))
+        if errors:
+            raise GateError('设计门禁未通过：' + '\n'.join(errors))
+
+
 def state_cli(root: Path, args: list[str]) -> None:
     """通过局部更新管理状态；锁覆盖读、合并、备份及替换整个事务。"""
     parser = argparse.ArgumentParser(prog='adep.py state')
     sub = parser.add_subparsers(dest='action', required=True)
     sub.add_parser('show')
-    for action in ('update', 'task', 'repair'):
+    sub.add_parser('design-check')
+    for action in ('update', 'task', 'repair', 'design'):
         cmd = sub.add_parser(action)
         if action == 'task':
             cmd.add_argument('task_id')
@@ -312,7 +356,7 @@ def state_cli(root: Path, args: list[str]) -> None:
     if path.is_symlink() or path.parent.is_symlink():
         raise DiagnosticError(STATE, '不允许使用符号链接。')
     patch = None
-    if ns.action in ('update', 'task', 'repair'):
+    if ns.action in ('update', 'task', 'repair', 'design'):
         patch = parse_json(ns.json.encode('utf-8') if ns.json is not None else sys.stdin.buffer.read(), '状态命令输入')
     with state_lock(root) as directory:
         backup = directory / 'state.backup.json'
@@ -336,6 +380,8 @@ def state_cli(root: Path, args: list[str]) -> None:
                 previous = validate_state(parse_json(backup.read_bytes(), '状态备份'), '状态备份')
                 previous['reason'] = '已从上次有效备份恢复；Leader 必须核对真实任务、Git 和验证证据后继续。'
             previous['status'] = 'blocked'
+            # 恢复的旧审查可能已经失效，必须回到设计阶段重新核实。
+            previous.pop('design', None)
             # 先校验序列化，再保存损坏原件；不允许部分有效的重建内容覆盖状态。
             restored = state_bytes(previous)
             if path.exists():
@@ -351,13 +397,41 @@ def state_cli(root: Path, args: list[str]) -> None:
         if ns.action == 'show':
             print(state_bytes(current).decode('utf-8').rstrip())
             return
+        if ns.action == 'design-check':
+            check_design(current)
+            print('【ADEP】设计记录结构检查通过；技术结论仍须由 Leader 核对真实证据。')
+            return
         before = state_bytes(current)
         if ns.action == 'update':
-            if not set(patch) <= {'status','stage','reason','validation','review','handoff'}:
+            if not set(patch) <= {'status','stage','reason','validation','review','handoff','level'}:
                 raise GateError('update 仅接受项目状态字段；任务通过 state task 更新。')
             if any(not isinstance(v, str) for v in patch.values()):
                 raise GateError('项目状态字段必须为字符串。')
+            old_stage, old_level, old_status = current['stage'], current.get('level'), current['status']
+            if 'level' in patch:
+                if patch['level'] not in ('L1','L2','L3'):
+                    raise GateError('任务级别必须为 L1/L2/L3。')
+                if old_level in ('L1','L2','L3') and old_status not in ('idle','completed') and LEVELS.index(patch['level']) < LEVELS.index(old_level):
+                    raise GateError('活动任务不得降低级别绕过设计门禁。')
             current.update(patch)
+            # 旧版空闲/已完成记录开始新任务时也必须分级；不能复用上一任务的设计。
+            new_task = old_status in ('idle','completed') and current['status'] == 'active'
+            if new_task:
+                current['level'] = patch.get('level', 'unclassified')
+            elif current['stage'] == 'S0' and current['status'] == 'active':
+                current.setdefault('level', 'unclassified')
+            if new_task or old_level != current.get('level') or (current['stage'] in STAGES[:4] and current['stage'] != old_stage):
+                current.pop('design', None)
+            if current['status'] in ('active','completed') and current['stage'] in STAGES[4:]:
+                check_design(current, legacy_ok=True)
+        elif ns.action == 'design':
+            if current['stage'] != 'S3' or current['status'] not in ('active','awaiting_confirmation','blocked') or current.get('level') not in ('L2','L3'):
+                raise GateError('请先登记 L2/L3 任务并进入 S3，再保存已核实的设计记录。')
+            errors = design_errors(patch)
+            if errors:
+                raise GateError('设计门禁未通过：' + '\n'.join(errors))
+            current['design'] = patch
+            print('【ADEP】已登记设计记录；结构通过不等于技术审查通过。')
         elif ns.action == 'task':
             if not ns.task_id.strip() or not set(patch) <= {'owner','agent_id','scope','status','result','validation','remaining'} or any(not isinstance(v,str) for v in patch.values()):
                 raise GateError('任务 ID 或字段无效；任务字段必须为字符串。')
@@ -365,7 +439,7 @@ def state_cli(root: Path, args: list[str]) -> None:
         elif ns.action == 'reset':
             if not ns.confirm or current['status'] not in ('idle','completed'):
                 raise GateError('仅允许已结束或空闲任务在确认后重置；不得清理活动任务。')
-            current = {'status':'idle','stage':'S0','reason':'','validation':'','review':'','handoff':'','tasks':{}}
+            current = {'status':'idle','stage':'S0','reason':'','validation':'','review':'','handoff':'','tasks':{},'level':'unclassified'}
         after = state_bytes(current)
         atomic_write(backup, before)
         atomic_write(path, after)
@@ -424,6 +498,10 @@ def lifecycle(root: Path, event: str, payload: dict) -> None:
             chunks = ['【ADEP】先读取项目规则，核对真实 Git 状态；以下是当前交接摘录，完整内容以文件为准。']
             if s is not None:
                 chunks.append('阶段：'+s['stage']+'；状态：'+s['status'])
+                if 'level' not in s:
+                    chunks.append('旧版状态兼容：新任务在 S0 登记 level；活动旧任务如需重新设计，回退 S3 并登记级别与证据。')
+                else:
+                    chunks.append('任务级别：'+s['level']+'；L2/L3 在 S3 完成 state design / design-check 后再进入 S4。')
             for name in DOCS:
                 path = root / name
                 chunks.append(name + ':\n' + (decode(path.read_bytes())[:3500] if path.is_file() else '缺失'))
@@ -470,6 +548,7 @@ def lifecycle(root: Path, event: str, payload: dict) -> None:
             return
         if s['status'] != 'completed' or s['stage'] != 'S9':
             raise GateError('开发流程仍在进行；请继续执行，或记录真实阻塞/待确认事项。')
+        check_design(s, legacy_ok=True)
         working_docs(root)
         if not all(has_text(s.get(k)) for k in ('validation','review','handoff')):
             raise GateError('S9 缺少整体验证、审查或交接证据。')
@@ -488,6 +567,12 @@ def lifecycle(root: Path, event: str, payload: dict) -> None:
                 except GateError:
                     additional(event, f'【ADEP】{rel} 存在 Git diff --check 问题或检查失败，请核实并修复本次改动。')
                     return
+                if rel not in DOCS and rel != STATE and s['stage'] in STAGES[4:]:
+                    try:
+                        check_design(s, legacy_ok=True)
+                    except GateError as exc:
+                        additional(event, '【ADEP】' + str(exc) + '；当前编辑后提醒，请 Leader 纠正阶段与证据。')
+                        return
                 if rel not in DOCS and rel != STATE and s['stage'] not in ('S5','S6','S7','S8','S9'):
                     additional(event, f'【ADEP】当前阶段 {s["stage"]}，修改了 {rel}；请确认是否属于已授权的文档/测试准备，禁止提前实现业务。')
 

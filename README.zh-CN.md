@@ -4,12 +4,15 @@
 
 [English](README.md) · [详细安装与使用](docs/installation.zh-CN.md) · [开发流程](docs/workflow.md) · [架构说明](docs/architecture.md)
 
-![版本](https://img.shields.io/badge/release-v1.2.0--beta.1-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![许可证](https://img.shields.io/badge/license-MIT-green)
+![版本](https://img.shields.io/badge/release-v1.3.0--beta.1-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![许可证](https://img.shields.io/badge/license-MIT-green)
 
 ADEP（Agentic Development Execution Protocol）是一套面向 AI 编程智能体的研发执行协议。当前落地平台为 Claude Code + Git，通过全局提示词、生命周期 Hooks、项目状态与 Git 原生门禁，将需求、设计、实现、验证、审查和交接连接起来。
 
 ## 核心能力
 
+- R0–R7 分析决策协议：反迎合、证据优先、根因调查、替代方案、反例驱动和实现前反方审查，覆盖复杂只读技术讨论。
+- L2/L3 设计记录结构门禁：新登记任务缺少论证证据时禁止 CLI 进入 S4–S9 或通过最终 Stop；不把结构检查当作技术正确性的证明。
+- Worktree 隔离策略：L2 默认使用，L3 在环境允许时必须使用，多个并行写入者隔离开发。
 - S0–S9 研发主流程、G0–G9 主流程门禁、D1–D4 团队门禁。
 - Leader 负责技术决策、任务拆解、真实委派、证据验收及整体交付；具备代理工具时，L3 可拆分复杂任务必须委派，并安排独立审查。
 - 一次全局安装，Leader 在正式开发时自主初始化各项目，遇到权限或已有 Hook 冲突时安全处理。
@@ -34,17 +37,19 @@ python install.py global
 
 详细命令、PowerShell 使用方法、交接模板、第三方 Hook 冲突、Worktree、快照及配置回滚说明见[完整使用指南](docs/installation.zh-CN.md)。
 
-## v1.2 升级
+## v1.3 升级
 
-已有用户执行相同的全局安装命令即可升级。新增 UTF-8/BOM 输入解析、明确异常来源、PostToolUse 非阻断诊断、带进程锁及原子写入的状态 CLI、显式备份恢复/重建。Push 双层门禁未放宽。详见[状态维护与恢复](docs/installation.zh-CN.md#41-v12-状态维护与故障恢复)。
+已有用户执行相同的全局安装命令即可升级。新增 R0–R7 分析决策协议、Critic Agent、设计记录门禁及 Worktree 隔离规范；保留 v1.2 的 UTF-8/BOM 输入解析、明确异常来源、PostToolUse 非阻断诊断、带进程锁及原子写入的状态 CLI、显式备份恢复/重建。Push 双层门禁未放宽。详见[状态维护与恢复](docs/installation.zh-CN.md#41-v12-状态维护与故障恢复)。
 
 ## 开发流程
 
 ```mermaid
 flowchart TD
     A[用户需求] --> B[S0–S3 上下文与技术方案]
-    B --> C{必要决策已确认?}
-    C -->|否| D[用户确认]
+    B --> X[R0–R7 证据与反方审查]
+    X --> C{设计门禁及用户确认?}
+    C -->|设计不通过| X
+    C -->|设计通过但需确认| D[用户确认]
     D --> E[S4 Leader 拆解与委派]
     C -->|是| E
     E --> F[S5 文档和失败测试]
@@ -65,9 +70,9 @@ flowchart TD
 python -m unittest discover -s tests -v
 ```
 
-当前为 **v1.2.0-beta.1 公开测试版**。已有 Linux 实际 Git 测试及模拟事件用例；GitHub Actions 提供 Linux、Windows、macOS 测试矩阵，运行结果以仓库实际 CI 为准。尚未完成真实 Claude Code 客户端端到端验证及其他插件兼容性验证。
+当前为 **v1.3.0-beta.1 公开测试版**。已有 Linux 实际 Git 测试及模拟事件用例；GitHub Actions 提供 Linux、Windows、macOS 测试矩阵，运行结果以仓库实际 CI 为准。尚未完成真实 Claude Code 客户端端到端验证及其他插件兼容性验证。
 
-提示词不等同于不可绕过的状态机；本地 Hooks 不是安全沙箱，也不能证明交接文字或测试证据的真实性。标签、删除引用、镜像推送默认不支持。需要强制远程策略时应独立配置服务端检查。
+提示词不等同于不可绕过的状态机；设计记录仅检查结构，旧版活动状态可兼容恢复，Worktree 和独立反方审查仍由规则约束，并非每次工具调用均受程序化拦截；本地 Hooks 不是安全沙箱，也不能证明交接文字或测试证据的真实性。标签、删除引用、镜像推送默认不支持。需要强制远程策略时应独立配置服务端检查。
 
 ## 其他文档
 
@@ -77,6 +82,7 @@ python -m unittest discover -s tests -v
 | [安装与使用指南](docs/installation.zh-CN.md) | 全量中文操作说明 |
 | [架构说明](docs/architecture.md) | 分层、状态和信任边界 |
 | [开发流程](docs/workflow.md) | 阶段和 Leader 职责 |
+| [分析与决策](docs/decision.zh-CN.md) | R0–R7、结构化设计记录及示例 |
 | [测试记录](TEST-RESULTS.md) | 已执行的测试与限制 |
 | [首次发布指南](docs/publishing.zh-CN.md) | GitHub 仓库创建与发布步骤 |
 | [版本记录](CHANGELOG.md) | 公开发布变更 |
