@@ -43,3 +43,7 @@ State changes use a CLI with per-worktree process locks, patch merging and atomi
 ## v1.3 reasoning and design gate
 
 R0–R7 is an instruction-level discipline for both substantial technical discussions and S1–S3. The Leader records verified design evidence in handoff documents and uses `state design` to register structured evidence. `state update` checks new classified L2/L3 records before active/completed S4–S9 updates; `Stop` checks final delivery, and PostToolUse remains advisory. Rollback to earlier design phases, level changes and explicit recovery invalidate stale records. Legacy active states without a level remain compatible; new tasks must register level. The CLI does not authenticate claims, agent identity, or prove design correctness. Worktree isolation is a Leader policy, not a new tool sandbox. See [design guide](decision.zh-CN.md).
+
+## v1.4 core-flow governance
+
+The protocol adds mandatory architecture classification and persistent project documentation. Optional extensions must be configuration-switchable; required capabilities may be replaceable but not disableable. The Leader records evidence through the existing design schema and reviews implementation and actual behavior. No new semantic hook is introduced. See [core flows guide](core-flows.zh-CN.md).

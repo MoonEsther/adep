@@ -204,7 +204,7 @@ class GateTests(unittest.TestCase):
         config=Path(self.env['CLAUDE_CONFIG_DIR']); rules=config/'CLAUDE.md'
         rules.write_text('original rules',encoding='utf-8')
         self.ok(sys.executable,str(BASE/'install.py'),'global')
-        self.assertIn('ADEP v1.3',rules.read_text(encoding='utf-8'))
+        self.assertIn('ADEP v1.4',rules.read_text(encoding='utf-8'))
         self.assertTrue(any(p.read_text(encoding='utf-8')=='original rules' for p in config.glob('CLAUDE.md.adep-backup-*')))
 
     def test_install_merge_idempotent(self):

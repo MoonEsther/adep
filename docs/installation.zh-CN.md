@@ -1,4 +1,4 @@
-# ADEP v1.3 — 安装与使用
+# ADEP v1.4 — 安装与使用
 
 本包面向 Claude Code + Git。保留上一版 Leader 强制委派与 S0–S9 工作流，并修正所有 Push 前无例外交接的要求。使用 Python 3.10+ 标准库与 Git，无 pip 依赖。Windows 需要 Git for Windows / Git Bash；Linux、macOS 使用 shell。推荐 Claude Code ≥ 2.1.295（`onFailure: block` 支持版本）。实际安装前执行 `claude --version`、`git --version`、`python --version`。本包没有在真实 Claude Code 或 Windows 客户端运行，测试仅覆盖 Python/Git 及模拟事件。
 
@@ -142,3 +142,8 @@ L2 默认使用独立 Worktree，L3 在环境及权限允许时必须使用；�
 - Git githooks: https://git-scm.com/docs/githooks#_pre_push （实际推送引用输入）
 
 测试详情见 `../TEST-RESULTS.md`。未在你的实际客户端安装；请先在测试仓库完成一次端到端推送验证，再用于正式项目。
+
+
+## v1.4 架构治理升级
+
+执行原有全局安装命令即可，安装器、Hooks、状态格式及已有项目初始化保持不变。Leader 按全局 CLAUDE.md 第 4.1 节在 S0/S2 识别并读取核心流程和扩展点，在 S5 按需建立或更新架构文档，在 S7/S8 验证真实启禁用与核心回归。无需用户手工创建架构文件；优先复用已有文档。见[核心流程与扩展点指南](core-flows.zh-CN.md)。新增规则不是独立的语义拦截器。

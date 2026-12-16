@@ -4,13 +4,15 @@
 
 [简体中文](README.zh-CN.md) · [Installation guide (中文)](docs/installation.zh-CN.md) · [Workflow](docs/workflow.md) · [Design discipline](docs/decision.zh-CN.md) · [Architecture](docs/architecture.md)
 
-![Release](https://img.shields.io/badge/release-v1.3.0--beta.1-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![License](https://img.shields.io/badge/license-MIT-green)
+![Release](https://img.shields.io/badge/release-v1.4.0--beta.1-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![License](https://img.shields.io/badge/license-MIT-green)
 
 ADEP is a development protocol for AI coding agents. The current implementation integrates **Claude Code and Git** using a global instruction file, lifecycle hooks, a project-local task state, and a native Git pre-push hook. It is not an official Anthropic or OpenAI product.
 
 The project starts from a simple premise: writing code is not the same as delivering verified software. A Leader agent manages requirements, design, delegation, integration, review and delivery; implementation agents carry out bounded tasks when the environment supports them.
 
 ## Features
+
+- **Core-flow architecture governance:** identify and persist multiple core workflows; implement independent optional extensions as configurable plugins, and required replaceable capabilities through stable contracts. Verify enabled/disabled paths and core invariants.
 
 - **R0–R7 reasoning and decision discipline:** problem framing, evidence, root cause, alternatives, counterexamples and independent pre-implementation critique; also applies to substantial read-only technical questions.
 - **Design gate:** newly classified L2/L3 Git tasks must register structured design evidence before advancing to S4–S9; legacy active states remain compatible.
@@ -39,9 +41,11 @@ Restart Claude Code, run `/hooks`, and verify the events are registered. Then op
 
 The shipped protocol uses Simplified Chinese for collaboration, comments and logs and defaults to the name Devin. These are user-configurable conventions; the implementation's document headings are currently Chinese. The English README does not imply an English-language protocol implementation.
 
-## Upgrade to v1.3
+## Upgrade to v1.4
 
-Run the same global installation command and restart Claude Code. This release adds evidence-driven technical decisions, a Critic Agent role and a structured design gate. It retains v1.2 behavior that distinguishes malformed hook input from damaged project state, accepts UTF-8 BOM, reports advisory PostToolUse failures without claiming successful validation, and provides a locked, atomic state CLI with explicit backup recovery and repair. Existing push checks remain unchanged. See the [installation guide](docs/installation.zh-CN.md).
+Run the same global installation command and restart Claude Code. v1.4 adds architecture governance (§4.1) and [guidance](docs/core-flows.zh-CN.md) while retaining all v1.3 rules and executable logic. The new architecture requirements are enforced by the Leader protocol, not a new semantic hook. Configuration-based switching may require restart; live hot-plug is not mandatory. Existing projects retain their state.
+
+From v1.3: This release adds evidence-driven technical decisions, a Critic Agent role and a structured design gate. It retains v1.2 behavior that distinguishes malformed hook input from damaged project state, accepts UTF-8 BOM, reports advisory PostToolUse failures without claiming successful validation, and provides a locked, atomic state CLI with explicit backup recovery and repair. Existing push checks remain unchanged. See the [installation guide](docs/installation.zh-CN.md).
 
 ## How it works
 

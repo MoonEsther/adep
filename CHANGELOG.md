@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.4.0-beta.1 — 2026-12-16
+
+- Add mandatory core-flow protection, multi-workflow architecture records, extension classification and configurable plug-in behavior.
+- Integrate architecture decisions and regression evidence into S0–S9, G2/G3/G7/G8/G9, existing design records and handoff.
+- Require actual enable/disable, replacement and failure-path checks where applicable; retain minimal design and security invariants.
+- Preserve all previous normative rules, executable hooks, installer, settings, templates and tests. No new runtime gate or state migration.
+
 ## v1.3.0-beta.1 — 2026-12-16
 
 - Require evidence-based reasoning and decision discipline (R0–R7) for substantial technical questions and development designs.

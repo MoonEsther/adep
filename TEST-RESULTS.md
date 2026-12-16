@@ -1,3 +1,42 @@
+# ADEP v1.4.0-beta.1 — 验证记录
+
+## 本次实际验证（2026-12-16）
+
+- 基线：`ADEP-v1.3.0-beta.1.zip`，26 个文件全部保留；新增架构指南 1 个文件。原有规则逐行比较仅标题版本号替换，其余为插入（新增 98 行）。
+- 运行逻辑：以下核心文件及其他未改动文件经逐字节比较完全一致；Python 编译、settings.json 与状态模板 JSON 解析通过。未新增运行时 Hook 或状态字段。
+- 回归命令：`python -m unittest discover -s tests -v`，Linux / Python 3.13.5 / Git 2.47.3。5 项已完成并通过；第 6 项执行过程中触及工具时限，未得到结果。剩余 24 项不能计作本版通过。以下保留实际输出及 v1.3 历史报告，历史 29 项通过不等于本版全量重跑。
+- 未在真实 Claude Code、Windows/macOS 或多 Agent 宿主验证新增提示词执行效果；新增架构规范由 Leader 执行，不是专用程序化语义门禁。
+- 发布修复（2026-12-16）：v1.4 更新未同步修改 `tests/test_adep.py` 中全局规则版本断言，导致 `test_global_rules_backup` 失败；已将断言由 `ADEP v1.3` 修正为 `ADEP v1.4`，运行时代码未改。Windows / Python 3.11.15 / git 2.49.0.windows.1 下执行 `PYTHONUTF8=1 python -m unittest discover -s tests -v`，29 项全部通过（49.647s，退出码 0）。
+
+| 核心文件 | SHA256 | 与 v1.3 对比/说明 |
+| --- | --- | --- |
+| `hooks/adep.py` | `1e970a43c70fcc8dbc1caa91256318b1ebad22b530651bdaca3974d0a2aa3546` | 相同 |
+| `install.py` | `c807bd08ec548da33eef52f513b85a16aadfc0c3776ebcfc5edf063e9b4d03f7` | 相同 |
+| `settings.json` | `1ae982330f47484aad40c463973dd09c95252dfd2041817f965c1af45fe8980f` | 相同 |
+| `templates/TODO.md` | `2731dea52810bf5025c584ffc95f6f58f5fd251e923dfa7aab1b2b4783d51d83` | 相同 |
+| `templates/HANDOFF.md` | `4c67cfe2712f6e4abb9eab0ff893b0d0536a749c03fa529ecd5a5943caa29c01` | 相同 |
+| `templates/state.json` | `157646db7c24741996f3a6837223e6a93753c3cbee5086d48fa2d1d6a7458643` | 相同 |
+| `tests/test_adep.py` | `f406c4354704d5db6eafe44a60ede58ddc326fd54358b6e58657473fb598c78b` | 发布修复：仅全局规则版本断言由 v1.3 更新为 v1.4 |
+| `.github/workflows/ci.yml` | `e87728876d7bb576ddb3c57990217cdd020d0bb42f362d402100357f50b2a471` | 相同 |
+
+```text
+test_actual_non_head_ref (test_adep.GateTests.test_actual_non_head_ref)
+原生门禁读取实际引用，而不是误检当前 HEAD。 ... ok
+test_bom_and_unicode_input (test_adep.GateTests.test_bom_and_unicode_input)
+UTF-8 BOM 与长中文、特殊字符输入不应产生假门禁错误。 ... ok
+test_config_event_hint (test_adep.GateTests.test_config_event_hint)
+每个 Hook 显式传入事件名，避免输入损坏时无法识别提醒型事件。 ... ok
+test_design_gate_rejects_invalid (test_adep.GateTests.test_design_gate_rejects_invalid)
+缺失事实、重复方案、占位审查或未解决重要问题均不得通过。 ... ok
+test_design_gate_required (test_adep.GateTests.test_design_gate_required)
+L2/L3 未登记设计证据不能进入 S4–S9，失败不修改状态。 ... ok
+test_design_level_and_legacy (test_adep.GateTests.test_design_level_and_legacy)
+新任务必须分级，L1 可快速通过；旧活动状态保留但新任务须登记。 ...
+[执行时限终止；无最终测试汇总]
+```
+
+## v1.3 历史测试记录（非本次重跑）
+
 # ADEP v1.3.0-beta.1 — 实际测试记录
 
 - 环境：Linux / Python 3.13.5 / Git 2.47.3。

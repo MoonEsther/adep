@@ -59,3 +59,7 @@ Worktree 独立状态需由对应 Leader/代理协调初始化、登记适用级
 ## 边界
 
 本版不声称能检查模型内部思考深度、验证证据真实性或拦截所有代码写入。PostToolUse 仍是提醒，Push 双层门禁保持原样。Worktree、实际独立审查和重要只读问题依赖提示词遵守。应选择具备足够推理能力的模型，并以源码、实验及独立审查评价决策质量。
+
+## v1.4 架构决策补充
+
+架构相关决策还需依据第 4.1 节分类核心流程与扩展需求，使用既有 facts、constraints、alternatives、decision、counterexamples、verification、review_findings 与 resolution 记录具体证据。不改变状态 schema，也不要求旧记录迁移。见[核心流程与扩展点指南](core-flows.zh-CN.md)。
