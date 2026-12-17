@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.6.0-beta.1 — 2026-12-17
+
+- 增量扩展为 54 个专业角色：原 30 个全部保留并强化专业职责契约，新增 24 个角色。
+- 新增职责覆盖矩阵、专业路由、UI/UX 设计及独立视觉验收闭环。
+- 扩展安装器固定角色清单及测试；原 Hooks、settings、状态机制和 Git 推送校验保持不变。
+- 完整角色/场景手册与安装文档；不自动授权外部工具，不虚构实际客户端或生产验证。
+
+## v1.5.0-beta.1 — 2026-12-17
+
+- Add 30 native user-level specialist agents with role-scoped instructions, tool allowlists and Worktree defaults for writers.
+- Clarify Leader-first responsibilities, child role scope, evidence transfer, independent review, runtime baseline and Agent Teams caveats.
+- Extend global installer with safe role deployment, collision preflight, backups and an offline integrity check; preserve existing hooks and project state.
+- Add agent catalogue, scenario routing, compatibility notes and installation regression tests.
+
 ## v1.4.0-beta.1 — 2026-12-16
 
 - Add mandatory core-flow protection, multi-workflow architecture records, extension classification and configurable plug-in behavior.

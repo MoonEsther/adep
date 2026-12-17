@@ -47,3 +47,11 @@ R0–R7 is an instruction-level discipline for both substantial technical discus
 ## v1.4 core-flow governance
 
 The protocol adds mandatory architecture classification and persistent project documentation. Optional extensions must be configuration-switchable; required capabilities may be replaceable but not disableable. The Leader records evidence through the existing design schema and reviews implementation and actual behavior. No new semantic hook is introduced. See [core flows guide](core-flows.zh-CN.md).
+
+## v1.5 role governance
+
+The main session retains Leader authority. User-scoped specialist definitions under `agents/` provide read-only research/critique, bounded implementation, and isolated verification. The global installer deploys and checks these native definitions without modifying lifecycle hooks or Git push validation. Read-only roles have no shell, while execution roles rely on workspace and host permissions in addition to their task contract. See [role catalogue and routing](agents.zh-CN.md).
+
+## v1.6 full-team governance
+
+The 54-role catalogue adds domain-level responsibility contracts and coverage routing without changing the executable gates. UI work has design, implementation and independent visual-verification responsibilities. See [team catalogue](team.zh-CN.md).

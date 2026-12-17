@@ -4,7 +4,7 @@
 
 [English](README.md) · [详细安装与使用](docs/installation.zh-CN.md) · [开发流程](docs/workflow.md) · [架构说明](docs/architecture.md)
 
-![版本](https://img.shields.io/badge/release-v1.4.0--beta.1-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![许可证](https://img.shields.io/badge/license-MIT-green)
+![版本](https://img.shields.io/badge/release-v1.6.0--beta.1-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![许可证](https://img.shields.io/badge/license-MIT-green)
 
 ADEP（Agentic Development Execution Protocol）是一套面向 AI 编程智能体的研发执行协议。当前落地平台为 Claude Code + Git，通过全局提示词、生命周期 Hooks、项目状态与 Git 原生门禁，将需求、设计、实现、验证、审查和交接连接起来。
 
@@ -39,7 +39,15 @@ python install.py global
 
 详细命令、PowerShell 使用方法、交接模板、第三方 Hook 冲突、Worktree、快照及配置回滚说明见[完整使用指南](docs/installation.zh-CN.md)。
 
-## v1.4 升级
+## v1.6 完整专业团队升级
+
+一次全局安装部署 54 个专业子 Agent（原有 30 个逐一增强，新增 24 个）。每个角色均定义专业输入、执行判断、职责禁区、专项验收证据与协作对象。Leader 按实际影响和风险组队，新增 UI/UX 设计、设计体系、真实视觉验收及其他专项闭环。详见[完整角色及场景手册](docs/team.zh-CN.md)。不捆绑浏览器、设计工具或生产访问凭据。Hooks、状态及推送门禁不变。
+
+## 历史 v1.5 升级
+
+一次全局安装同时部署 30 个原生专业子 Agent。Leader 仍是主会话，按任务动态选择角色；只读、验证、写入能力分别限定，写入角色默认 Worktree。重启后 `/agents` 核对；详见[角色目录与场景调度](docs/agents.zh-CN.md)。未管理的同名角色冲突时安装前阻断，其他角色不覆盖。Shell 权限不是文件级沙箱。
+
+## v1.4 架构治理（历史）
 
 已有用户执行相同的全局安装命令即可升级。v1.4 新增第 4.1 节架构治理规范，原有规则与全部执行代码保留；详见[核心流程与扩展点指南](docs/core-flows.zh-CN.md)。默认配置插拔可通过重启生效，不强制热插拔；新增架构约束由 Leader 执行，未增加专用语义 Hook。
 
@@ -74,7 +82,7 @@ flowchart TD
 python -m unittest discover -s tests -v
 ```
 
-当前为 **v1.4.0-beta.1 公开测试版**。已有 Linux 实际 Git 测试及模拟事件用例；GitHub Actions 提供 Linux、Windows、macOS 测试矩阵，运行结果以仓库实际 CI 为准。尚未完成真实 Claude Code 客户端端到端验证及其他插件兼容性验证。
+当前为 **v1.6.0-beta.1 公开测试版**。已有 Linux 实际 Git 测试及模拟事件用例；GitHub Actions 提供 Linux、Windows、macOS 测试矩阵，运行结果以仓库实际 CI 为准。尚未完成真实 Claude Code 客户端端到端验证及其他插件兼容性验证。
 
 提示词不等同于不可绕过的状态机；设计记录仅检查结构，旧版活动状态可兼容恢复，Worktree 和独立反方审查仍由规则约束，并非每次工具调用均受程序化拦截；本地 Hooks 不是安全沙箱，也不能证明交接文字或测试证据的真实性。标签、删除引用、镜像推送默认不支持。需要强制远程策略时应独立配置服务端检查。
 

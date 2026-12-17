@@ -1,4 +1,4 @@
-# ADEP v1.4 — 安装与使用
+# ADEP v1.6 — 安装与使用
 
 本包面向 Claude Code + Git。保留上一版 Leader 强制委派与 S0–S9 工作流，并修正所有 Push 前无例外交接的要求。使用 Python 3.10+ 标准库与 Git，无 pip 依赖。Windows 需要 Git for Windows / Git Bash；Linux、macOS 使用 shell。推荐 Claude Code ≥ 2.1.295（`onFailure: block` 支持版本）。实际安装前执行 `claude --version`、`git --version`、`python --version`。本包没有在真实 Claude Code 或 Windows 客户端运行，测试仅覆盖 Python/Git 及模拟事件。
 
@@ -27,7 +27,7 @@ Python 3.10+；PowerShell 使用实际配置目录的绝对路径。命令可从
 
 ### 手动安装或合并
 
-推荐使用全局安装器；手动安装还须部署 `install.py` 与 `templates/` 到全局 `hooks/adep/`，并安装 CLAUDE.md。将 `hooks/adep.py` 复制至 `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py`，将包内 `settings.json` 的各事件合并到现有配置，不要覆盖其他设置。然后由 Leader 在 S0 按 `repo --init` 安装原生 Hook。已有 `core.hooksPath` 或第三方 `pre-push` 时安装脚本拒绝覆盖；需由仓库负责人手动串联：在有效 `pre-push` 中先将标准输入原样保存到临时文件，再分别以该文件作为 stdin 调用已有检查器和 `python /绝对路径/adep.py git-pre-push "$@"`，任意非零即退出，最后清理临时文件。确保有效 Hook 内含 `ADEP_NATIVE_HOOK` 标记，保留原有逻辑并设置执行权限；不要仅添加标记而不实际调用脚本。不要使用共享 hooksPath 时不加审查地安装到所有仓库。
+推荐使用全局安装器；手动安装还须部署 `install.py`、`settings.json`、`CLAUDE.md`、`templates/` 和 `agents/` 分发副本到全局 `hooks/adep/`，并安装全局 CLAUDE.md 与用户级 `agents/`（不得覆盖其他同名角色）。将 `hooks/adep.py` 复制至 `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py`，将包内 `settings.json` 的各事件合并到现有配置，不要覆盖其他设置。然后由 Leader 在 S0 按 `repo --init` 安装原生 Hook。已有 `core.hooksPath` 或第三方 `pre-push` 时安装脚本拒绝覆盖；需由仓库负责人手动串联：在有效 `pre-push` 中先将标准输入原样保存到临时文件，再分别以该文件作为 stdin 调用已有检查器和 `python /绝对路径/adep.py git-pre-push "$@"`，任意非零即退出，最后清理临时文件。确保有效 Hook 内含 `ADEP_NATIVE_HOOK` 标记，保留原有逻辑并设置执行权限；不要仅添加标记而不实际调用脚本。不要使用共享 hooksPath 时不加审查地安装到所有仓库。
 
 ## 2. 八种 Claude Code Hook 和一个 Git Hook
 
@@ -143,6 +143,16 @@ L2 默认使用独立 Worktree，L3 在环境及权限允许时必须使用；�
 
 测试详情见 `../TEST-RESULTS.md`。未在你的实际客户端安装；请先在测试仓库完成一次端到端推送验证，再用于正式项目。
 
+
+## v1.6 完整团队升级
+
+执行 `python install.py global` 并重启 Claude Code。安装器自动部署完整 54 角色；原有角色保留名称，升级后会备份旧定义。`python install.py agents --check` 校验文件完整性，`/agents` 核对真实客户端加载。无需逐个项目安装。完整职责、UI/UX 工作流与场景组合见[团队手册](team.zh-CN.md)。无浏览器、设备或设计工具时须明确未验证，不得将缺失能力当作已验收。
+
+## 历史 v1.5 角色治理升级
+
+全局命令不变：`python install.py global`。新增原生角色安装到配置目录 `agents/`，同时在 `hooks/adep/agents/` 保留分发副本以便自检/再次安装；不修改项目文件、不启用实验性 Agent Teams、不修改模型或权限设置。角色冲突（非 ADEP 管理的同名文件）在安装前拒绝；请先人工确认并改名或备份冲突定义后重试，不自动覆盖。已管理角色有变化则备份后原子替换，重复安装不重复写入，不删除未知角色。
+
+重启后 `/agents`、`/hooks` 检查实际加载；可用 `python install.py agents --check` 检查安装文件完整性（不是客户端加载证明）。使用 `--keep-claude` 时需要自行合并新版作用域和路由规则。回滚时退出客户端，恢复安装前的 CLAUDE.md/settings.json/脚本备份；只删除本版本新增且确认未改动的 ADEP 角色，不删除其他定义。详情见[角色指南](agents.zh-CN.md)。真实客户端及跨平台兼容性以实际测试为准。
 
 ## v1.4 架构治理升级
 

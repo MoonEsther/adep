@@ -6,6 +6,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import shutil
@@ -14,9 +15,9 @@ import sys
 BASE = Path(__file__).resolve().parent
 # 安装目录与解压目录的模块布局不同。
 if (BASE / "adep.py").is_file():
-    from adep import git, root_at, state, GateError
+    from adep import git, root_at, state, GateError, atomic_write
 else:
-    from hooks.adep import git, root_at, state, GateError
+    from hooks.adep import git, root_at, state, GateError, atomic_write
 CONFIG = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude').expanduser().resolve()
 
 
@@ -25,6 +26,121 @@ def backup(path: Path) -> Path:
     dst = path.with_name(path.name + '.adep-backup-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
     shutil.copy2(path, dst)
     return dst
+
+
+# 发布包的固定角色清单仅用于完整性检查，实际角色能力以各 Markdown 定义为准。
+ROLE_NAMES = (
+    'adep-accessibility', 'adep-ai-evaluator', 'adep-ai-rag', 'adep-api-integration',
+    'adep-architect', 'adep-backend', 'adep-build-engineer', 'adep-business-analyst',
+    'adep-compatibility-qa', 'adep-critic', 'adep-data-analyst', 'adep-data-engineer',
+    'adep-database', 'adep-delivery-coordinator', 'adep-dependency', 'adep-design-system',
+    'adep-desktop', 'adep-devops', 'adep-distributed', 'adep-docs',
+    'adep-embedded', 'adep-frontend', 'adep-game', 'adep-implementer',
+    'adep-incident', 'adep-infrastructure', 'adep-localization', 'adep-migration',
+    'adep-ml-engineer', 'adep-mobile', 'adep-network-protocol', 'adep-observability',
+    'adep-performance', 'adep-privacy-reviewer', 'adep-product', 'adep-qa',
+    'adep-refactor', 'adep-release', 'adep-reliability', 'adep-researcher',
+    'adep-reviewer', 'adep-search-engineer', 'adep-security-engineer', 'adep-security-reviewer',
+    'adep-sre', 'adep-support-engineer', 'adep-systems', 'adep-test-automation',
+    'adep-tester', 'adep-ui-designer', 'adep-ui-reviewer', 'adep-ux-designer',
+    'adep-ux-researcher', 'adep-visual-qa',
+)
+ROLE_MARKER = '<!-- ADEP-MANAGED-AGENT: v1 -->'
+
+
+def role_bundle() -> dict[str, bytes]:
+    """读取并核对本版本全部角色定义；缺失、重复或格式异常时拒绝半套安装。"""
+    roles = BASE / 'agents'
+    if not roles.is_dir() or roles.is_symlink():
+        raise GateError('发布包缺少普通 agents 目录。')
+    result = {}
+    for name in ROLE_NAMES:
+        source = roles / (name + '.md')
+        if not source.is_file() or source.is_symlink():
+            raise GateError(f'发布包缺少普通角色文件：{name}.md')
+        data = source.read_bytes()
+        text = data.decode('utf-8').replace('\r\n', '\n')
+        parts = text.split('---', 2)
+        if len(parts) != 3 or parts[0] or not parts[1].startswith('\n') or ROLE_MARKER not in parts[2]:
+            raise GateError(f'角色定义不完整：{name}')
+        # 发布包只使用简单单行字段；不依赖第三方 YAML 包，也不执行用户 YAML。
+        fields = {}
+        for line in parts[1].strip().splitlines():
+            key, sep, value = line.partition(': ')
+            if not sep or key in fields:
+                raise GateError(f'角色头部字段异常：{name}')
+            fields[key] = value
+        allowed = {'name', 'description', 'tools', 'model', 'isolation'}
+        if set(fields) - allowed or fields.get('name') != name or fields.get('model') != 'inherit':
+            raise GateError(f'角色名称、模型或头部字段异常：{name}')
+        description = json.loads(fields.get('description', 'null'))
+        if not isinstance(description, str) or not description.strip():
+            raise GateError(f'角色缺少场景说明：{name}')
+        tools = set(fields.get('tools', '').split(', '))
+        base_tools = {'Read', 'Grep', 'Glob', 'SendMessage'}
+        profiles = (base_tools, base_tools | {'WebSearch', 'WebFetch'},
+                    base_tools | {'Bash', 'PowerShell'},
+                    base_tools | {'Bash', 'PowerShell', 'Edit', 'Write'})
+        if tools not in profiles or (('Edit' in tools) != (fields.get('isolation') == 'worktree')):
+            raise GateError(f'角色工具或隔离配置异常：{name}')
+        if 'isolation' in fields and fields['isolation'] != 'worktree':
+            raise GateError(f'角色隔离配置异常：{name}')
+        result[name] = data
+    return result
+
+
+def role_destinations(bundle: dict[str, bytes]) -> list[tuple[Path, bytes]]:
+    """预检分发副本和用户级角色；不覆盖第三方同名定义或符号链接。"""
+    target = CONFIG / 'hooks' / 'adep' / 'agents'
+    active = CONFIG / 'agents'
+    destinations = []
+    for directory in (target, active):
+        if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+            raise GateError(f'角色目录不是普通目录，未修改：{directory}')
+        if directory == active and directory.is_dir():
+            # 同名角色可以位于不同文件名下，先检查常见单行 YAML name 字段。
+            for existing in directory.glob('*.md'):
+                if existing.stem.casefold() in bundle and existing.stem not in bundle:
+                    raise GateError(f'检测到大小写冲突角色，未修改：{existing}')
+                if existing.stem in bundle or not existing.is_file() or existing.is_symlink():
+                    continue
+                content = existing.read_text(encoding='utf-8-sig', errors='replace')
+                parts = content.split('---', 2)
+                if len(parts) != 3 or parts[0]:
+                    continue
+                match = re.search(r'^name\s*:\s*[\"\']?(adep-[a-z0-9-]+)[\"\']?\s*(?:#.*)?$', parts[1], re.M | re.I)
+                if match and match.group(1).casefold() in bundle:
+                    raise GateError(f'检测到其他文件声明同名角色，未修改：{existing}')
+        for name, data in bundle.items():
+            path = directory / (name + '.md')
+            if path.is_symlink() or (path.exists() and not path.is_file()):
+                raise GateError(f'角色路径不是普通文件，未修改：{path}')
+            if path.is_file() and path.read_bytes() != data:
+                if ROLE_MARKER not in path.read_text(encoding='utf-8-sig', errors='replace'):
+                    raise GateError(f'已有非 ADEP 管理的同名角色，未覆盖：{path}')
+            destinations.append((path, data))
+    return destinations
+
+
+def deploy_roles(destinations: list[tuple[Path, bytes]]) -> None:
+    """仅写入缺失或变更的 ADEP 角色；已有定义先备份，单文件原子替换。"""
+    for path, data in destinations:
+        if path.is_file() and path.read_bytes() == data:
+            continue
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_file():
+            print('旧角色备份：', backup(path))
+        atomic_write(path, data)
+    print(f'已部署 {len(ROLE_NAMES)} 个全局专业角色；请重启后使用 /agents 核对。')
+
+
+def check_roles() -> None:
+    """检查部署文件与发布副本是否一致；不启动 Claude Code 或修改配置。"""
+    destinations = role_destinations(role_bundle())
+    for path, data in destinations:
+        if not path.is_file() or path.read_bytes() != data:
+            raise GateError(f'角色未安装或与发布版不同：{path}')
+    print(f'【ADEP】{len(ROLE_NAMES)} 个角色文件检查通过；实际客户端加载仍需 /agents 验证。')
 
 
 def global_install(keep_claude: bool = False) -> None:
@@ -45,6 +161,8 @@ def global_install(keep_claude: bool = False) -> None:
             if remaining:
                 keep.append({**group, 'hooks': remaining})
         hooks[event] = keep + groups
+    # 先检查角色冲突，再修改任何全局文件。
+    destinations = role_destinations(role_bundle())
     target = CONFIG / 'hooks' / 'adep'
     target.mkdir(parents=True, exist_ok=True)
     # 部署完整工具，解压目录删除后仍可初始化新项目。
@@ -64,6 +182,7 @@ def global_install(keep_claude: bool = False) -> None:
                 continue
             print('旧文件备份：', backup(destination))
         shutil.copy2(source, destination)
+    deploy_roles(destinations)
     rules = CONFIG / 'CLAUDE.md'
     if not keep_claude:
         source = target / 'CLAUDE.md'
@@ -80,7 +199,7 @@ def global_install(keep_claude: bool = False) -> None:
     temp.write_text(json.dumps(current, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
     temp.replace(settings)
     print('已合并 Claude Code 配置：', settings)
-    print('请重启 Claude Code，使用 /hooks 检查事件是否加载。')
+    print('请重启 Claude Code，使用 /hooks 和 /agents 检查事件与角色是否加载。')
 
 
 def native_hook(root: Path) -> Path:
@@ -191,6 +310,8 @@ def main() -> int:
     sub = parser.add_subparsers(dest='mode',required=True)
     glob = sub.add_parser('global',help='安装全局规则、Hook 与项目初始化工具')
     glob.add_argument('--keep-claude',action='store_true',help='保留现有全局规则，需手动合并')
+    agents = sub.add_parser('agents',help='检查全局专业角色文件')
+    agents.add_argument('--check',action='store_true',required=True,help='只读校验安装角色')
     repo = sub.add_parser('repo',help='安装指定仓库原生门禁')
     repo.add_argument('directory',nargs='?',default='.')
     options = repo.add_mutually_exclusive_group()
@@ -200,6 +321,8 @@ def main() -> int:
     try:
         if args.mode == 'global':
             global_install(args.keep_claude)
+        elif args.mode == 'agents':
+            check_roles()
         elif args.check:
             repo_check(Path(args.directory))
         else:

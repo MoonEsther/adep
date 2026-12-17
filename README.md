@@ -4,7 +4,7 @@
 
 [简体中文](README.zh-CN.md) · [Installation guide (中文)](docs/installation.zh-CN.md) · [Workflow](docs/workflow.md) · [Design discipline](docs/decision.zh-CN.md) · [Architecture](docs/architecture.md)
 
-![Release](https://img.shields.io/badge/release-v1.4.0--beta.1-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![License](https://img.shields.io/badge/license-MIT-green)
+![Release](https://img.shields.io/badge/release-v1.6.0--beta.1-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![License](https://img.shields.io/badge/license-MIT-green)
 
 ADEP is a development protocol for AI coding agents. The current implementation integrates **Claude Code and Git** using a global instruction file, lifecycle hooks, a project-local task state, and a native Git pre-push hook. It is not an official Anthropic or OpenAI product.
 
@@ -41,7 +41,15 @@ Restart Claude Code, run `/hooks`, and verify the events are registered. Then op
 
 The shipped protocol uses Simplified Chinese for collaboration, comments and logs and defaults to the name Devin. These are user-configurable conventions; the implementation's document headings are currently Chinese. The English README does not imply an English-language protocol implementation.
 
-## Upgrade to v1.4
+## Upgrade to v1.6 — Full specialist team
+
+One global install deploys 54 specialist subagents (30 enhanced existing roles plus 24 new ones). Each has domain-specific inputs, decisions, boundaries, acceptance evidence and handoff partners. The Leader routes by actual scope and risk, including an explicit UI/UX design-to-visual-QA lifecycle. See [complete team responsibilities and scenarios](docs/team.zh-CN.md). No external design/browser service or credentials are bundled. Existing hooks, state format and push checks are unchanged.
+
+## Previous v1.5 role governance
+
+One global install also registers 30 user-scoped specialist subagents, with explicit Leader/worker scope, role-specific tool allowlists, worktree defaults for writers, and safe fallback. Run `/agents` after restart. See the [role catalogue](docs/agents.zh-CN.md). Existing unrelated agents are preserved; a conflicting unmanaged name blocks installation. Bash-capable agents are not a security sandbox.
+
+## Previous v1.4 architecture upgrade
 
 Run the same global installation command and restart Claude Code. v1.4 adds architecture governance (§4.1) and [guidance](docs/core-flows.zh-CN.md) while retaining all v1.3 rules and executable logic. The new architecture requirements are enforced by the Leader protocol, not a new semantic hook. Configuration-based switching may require restart; live hot-plug is not mandatory. Existing projects retain their state.
 
