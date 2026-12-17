@@ -1,12 +1,41 @@
-# ADEP v1.8.0-beta.1 验证记录
+# ADEP v1.8.0-beta.2 验证记录
 
-作者原始部分运行记录（Linux/历史）：本版实际通过 20 项测试：新增生产规则 2、团队治理 3、角色安装 8、工作区迁移 3、核心精选回归 4（首次及后续真实 Git 推送、陈旧快照阻断、设计门禁、全局安装初始化）。完整 29 项核心回归未完成，不计为通过。源码比对确认旧文件无删除，54 个角色原正文完整保留，CLAUDE.md 除标题版本外仅插入新规则。相对 v1.7 包，hooks、templates、CI、install.py、settings.json 逐字节一致；相对仓库上一提交 997328c（v1.6），v1.7 的 `.adep/` 交接迁移已修改 hooks/adep.py 与 install.py。
+2026-12-17 在 Linux x86_64、Python 3.12.16、Git 2.56.1 的隔离目录执行。原始 beta.1 完整基线为 **45/45**。beta.2 完整回归为 **68/68**，未跳过用例。原验证记录另存于 [beta.1 历史记录](docs/test-results-v1.8.0-beta.1.md)。
 
-P0–P9 是提示词和证据治理，不是新增自动 Hook；静态测试不代表实际 Agent 遵从或业务生产能力。真实 Claude Code、跨平台和生产负载未验收。旧版记录见 docs/test-results-v1.7.md。
+| 套件 | 通过数 | 验证范围 |
+| --- | ---: | --- |
+| test_adep | 29 | 实际本地 Git 推送、非 HEAD 引用、状态锁与恢复、Hook 输入和设计门禁 |
+| test_agents | 8 | 专业角色、工具边界、备份、升级与冲突 |
+| test_production | 2 | P0–P9 规则与角色专项文本 |
+| test_team_governance | 3 | 团队职责、权限分离与界面路由 |
+| test_workspace | 3 | 旧版迁移、重复初始化、冲突保留 |
+| test_delivery | 15 | 状态、返工、空结论、同名实例、交接、误跟踪、快照、执行权限、8 个 Bash 事件命令 |
+| test_upgrade | 8 | 短入口与完整模式、角色反例、配置保护、安装前检查和旧文档误识别 |
 
-## Windows 全量复验（2026-12-17）
+## 如何复核
+
+在解压得到的 `adep/` 目录运行。第一条命令执行单元和集成测试。第二条可选，只读取指定的原版 ZIP，路径按实际存放位置调整。
+
+```bash
+python -m unittest discover -s tests -v
+python tests/compare_release.py ../ADEP-v1.8.0-beta.1.zip
+```
+
+原始 ZIP 的 SHA256 为 `ca1e39420317c56eeb117e728d297d72cc21cdf32238612fe8b441d53d6164ba`。原 90 个文件路径全部保留。全局提示词与全部 54 个角色的原文行按原顺序保留，角色工具、模型和隔离头未改。原有 5 份测试、8 类 Hook 的 settings.json、原模板和 CI 文件逐字节一致。对比脚本不执行旧包代码。
+
+## 升级与真实 Git 验证
+
+- 使用原版在含中文和空格的临时路径安装，保留自定义设置，初始化隔离 Git 仓库。登记 L3 设计和一个模拟执行者，推进到 S6。用新版全局安装，再运行项目检查、重复初始化、角色校验与设计校验。
+- 核对升级前后已有状态、两份交接、业务示例文件与原生 pre-push 内容一致。核对旧全局协议与 54 个受管角色的备份、自定义 Hook、模型、权限以及 8 个事件入口。升级后完成先待验收再接收、S9 和 Stop 检查。
+- 暂存示例文件与 TODO，执行 stamp，暂存 HANDOFF 后在临时仓库提交，执行 check 并实际推送至临时本地裸仓库，核对目标分支对象 ID。全局已安装脚本可切换完整、按需、完整三种连续操作。无外部发布或用户环境写入。
+- 负向用例包括不具备执行位的 Hook、索引中缺少 TODO、已跟踪本地产物、模板占位与假命令、active 回 idle、越过待验收、未验证即完成、同角色不同实例、旧证据复用与用户文档误迁移。
+
+## 不能由本轮结果推出的结论
+
+只向脚本和 Bash 命令发送模拟事件，没有启动真实 Claude Code 或实际委派 54 个 Agent。Windows、macOS、远端 CI、真实业务的容量与多实例故障恢复未验证。文本断言能检查必需规则是否在场，无法证明模型遵守规则、证据真实、技术结论正确或生产系统已经达标。真实行为按[场景验收](docs/scenarios.zh-CN.md)另行核对。
+
+## Windows 复验与修复（2026-12-17）
 
 - 环境：Windows / Python 3.11.15 / git 2.49.0.windows.1。
-- 命令：`PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -v`。
-- 结果：45 项中 44 通过、1 项 skipped（`test_role_symlink_protection`，当前平台不允许创建符号链接），耗时 66.515s，退出码 0；覆盖 test_adep 29 项、test_agents 8 项、test_team_governance 3 项、test_production 2 项、test_workspace 3 项。
-- 说明：本记录由发布负责人实际执行后补充，不改变作者原始部分运行记录的基线含义。
+- 初次执行发现 `test_delivery.py` 的 `test_document_examples_do_not_count_as_evidence` 失败：`hooks/adep.py` 的 `stamp` 使用文本模式 `write_text`，对已有 CRLF 的交接文件会写出双重换行；已最小修复为按原换行风格使用 `write_bytes` 写回，不改变校验规则。
+- 修复后执行 `PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -v`：68 项中 64 通过、4 项 skipped（2 项符号链接平台限制、2 项 POSIX/平台模式检查），耗时 89.737s，退出码 0。

@@ -15,9 +15,9 @@ import sys
 BASE = Path(__file__).resolve().parent
 # 安装目录与解压目录的模块布局不同。
 if (BASE / "adep.py").is_file():
-    from adep import git, root_at, state, GateError, atomic_write, TODO_SECTIONS, HANDOFF_SECTIONS
+    from adep import git, root_at, state, GateError, atomic_write, TODO_SECTIONS, HANDOFF_SECTIONS, check_local_paths, DOCS, document_sections
 else:
-    from hooks.adep import git, root_at, state, GateError, atomic_write, TODO_SECTIONS, HANDOFF_SECTIONS
+    from hooks.adep import git, root_at, state, GateError, atomic_write, TODO_SECTIONS, HANDOFF_SECTIONS, check_local_paths, DOCS, document_sections
 CONFIG = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude').expanduser().resolve()
 
 
@@ -143,9 +143,49 @@ def check_roles() -> None:
     print(f'【ADEP】{len(ROLE_NAMES)} 个角色文件检查通过；实际客户端加载仍需 /agents 验证。')
 
 
-def global_install(keep_claude: bool = False) -> None:
+def compact_entry(text: str, full: str, installed: Path) -> bytes:
+    """按协议里的真实标题生成连续、可核对的阅读范围，示例中的标题不进入索引。"""
+    lines = full.splitlines()
+    starts = []
+    in_code = False
+    for number, line in enumerate(lines, 1):
+        if line.lstrip().startswith('```'):
+            in_code = not in_code
+        elif not in_code and re.match(r'^#{1,3} ', line):
+            starts.append((number, line.lstrip('# ')))
+    if (in_code or not starts or starts[0][0] != 1 or not starts[-1][1].startswith('研发治理文件隔离')
+            or text.count('{{INDEX}}') != 1 or text.count('{{FULL_PATH}}') != 1):
+        raise GateError('完整协议或入口模板不完整，未生成按需阅读入口。')
+    index = []
+    for i, (start, title) in enumerate(starts):
+        end = starts[i+1][0]-1 if i+1 < len(starts) else len(lines)
+        index.append(f'| {start}–{end} | {title} |')
+    return text.replace('{{INDEX}}','\n'.join(index)).replace('{{FULL_PATH}}',str(installed)).encode('utf-8')
+
+
+def managed_command(hook: dict, commands: set[str]) -> bool:
+    """只替换明确的本工具入口，不删除仅提及 ADEP 路径的第三方命令。"""
+    if hook.get('type') != 'command':
+        return False
+    command = hook.get('command','').strip()
+    if command in commands:
+        return True
+    return bool(re.fullmatch(
+        r"""(?:python3?|py -3|"\$PY")\s+(?:"[^"]+|[^\s"']+)/hooks/pre-push-handoff-check\.py"?(?:\s+claude)?""",
+        command))
+
+
+def global_install(keep_claude: bool = False, compact: bool = False) -> None:
     """合并全部事件，移除被替代的旧 ADEP 入口，不覆盖其他 Hook。"""
     settings = CONFIG / 'settings.json'
+    target = CONFIG / 'hooks' / 'adep'
+    rules = CONFIG / 'CLAUDE.md'
+    for folder in (target.parent, target, target / 'templates'):
+        if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+            raise GateError(f'安装目录不是普通目录，未修改：{folder}')
+    for path in ([settings] if keep_claude else [settings, rules]):
+        if path.is_symlink() or (path.exists() and not path.is_file()):
+            raise GateError(f'全局目标不是普通文件，未修改：{path}')
     current = json.loads(settings.read_text(encoding='utf-8-sig')) if settings.exists() else {}
     if not isinstance(current, dict) or not isinstance(current.get('hooks', {}), dict):
         raise GateError('settings.json 结构异常，未修改。')
@@ -155,16 +195,21 @@ def global_install(keep_claude: bool = False) -> None:
         old = hooks.get(event, [])
         if not isinstance(old, list):
             raise GateError(f'{event} 配置不是数组，未修改。')
+        commands = {h['command'].strip() for group in groups for h in group['hooks']}
+        commands |= {value.removesuffix(' '+event) for value in commands}
         keep = []
         for group in old:
-            remaining = [h for h in group.get('hooks', []) if not any(marker in h.get('command', '') for marker in ('/hooks/adep/adep.py', '/hooks/pre-push-handoff-check.py'))]
+            if not isinstance(group,dict) or not isinstance(group.get('hooks'),list):
+                raise GateError(f'{event} Hook 分组异常，未修改。')
+            if not group['hooks']:
+                keep.append(group)
+                continue
+            remaining = [h for h in group['hooks'] if not managed_command(h, commands)]
             if remaining:
                 keep.append({**group, 'hooks': remaining})
         hooks[event] = keep + groups
     # 先检查角色冲突，再修改任何全局文件。
     destinations = role_destinations(role_bundle())
-    target = CONFIG / 'hooks' / 'adep'
-    target.mkdir(parents=True, exist_ok=True)
     # 部署完整工具，解压目录删除后仍可初始化新项目。
     source_script = BASE / 'hooks' / 'adep.py' if (BASE / 'hooks' / 'adep.py').is_file() else BASE / 'adep.py'
     assets = [(source_script, target / 'adep.py'),
@@ -172,32 +217,43 @@ def global_install(keep_claude: bool = False) -> None:
               (BASE / 'settings.json', target / 'settings.json'),
               (BASE / 'CLAUDE.md', target / 'CLAUDE.md')]
     assets.extend((BASE / 'templates' / name, target / 'templates' / name)
-                  for name in ('TODO.md', 'HANDOFF.md', 'state.json'))
+                  for name in ('TODO.md', 'HANDOFF.md', 'state.json', 'compact.md'))
+    # 先读取全部分发内容，避免缺模板等可预见错误发生在覆盖全局配置之后。
+    bundle = {}
+    for source, destination in assets:
+        if not source.is_file() or source.is_symlink():
+            raise GateError(f'分发文件缺失或不是普通文件：{source}')
+        if destination.is_symlink() or (destination.exists() and not destination.is_file()):
+            raise GateError(f'安装目标不是普通文件，未修改：{destination}')
+        bundle[destination] = source.read_bytes()
+    entry = bundle[target / 'CLAUDE.md']
+    if compact:
+        entry = compact_entry(bundle[target / 'templates/compact.md'].decode('utf-8'),
+                              entry.decode('utf-8'), target / 'CLAUDE.md')
+    data = (json.dumps(current, ensure_ascii=False, indent=2, allow_nan=False)+'\n').encode('utf-8')
+    target.mkdir(parents=True, exist_ok=True)
     for source, destination in assets:
         if source.resolve() == destination.resolve():
             continue
         destination.parent.mkdir(parents=True, exist_ok=True)
         if destination.is_file():
-            if destination.read_bytes() == source.read_bytes():
+            if destination.read_bytes() == bundle[destination]:
                 continue
             print('旧文件备份：', backup(destination))
-        shutil.copy2(source, destination)
+        atomic_write(destination, bundle[destination])
     deploy_roles(destinations)
-    rules = CONFIG / 'CLAUDE.md'
     if not keep_claude:
-        source = target / 'CLAUDE.md'
-        if not rules.exists() or rules.read_bytes() != source.read_bytes():
+        if not rules.exists() or rules.read_bytes() != entry:
             if rules.exists():
                 print('原全局规则备份（请合并仍需保留的自定义规则）：', backup(rules))
-            shutil.copy2(source, rules)
+            atomic_write(rules, entry)
         print('已安装全局研发协议：', rules)
     else:
         print('已保留现有全局规则，请手动合并 ADEP CLAUDE.md。')
-    if settings.exists():
-        print('配置备份：', backup(settings))
-    temp = settings.with_suffix('.json.adep-tmp')
-    temp.write_text(json.dumps(current, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
-    temp.replace(settings)
+    if not settings.exists() or settings.read_bytes() != data:
+        if settings.exists():
+            print('配置备份：', backup(settings))
+        atomic_write(settings, data)
     print('已合并 Claude Code 配置：', settings)
     print('请重启 Claude Code，使用 /hooks 和 /agents 检查事件与角色是否加载。')
 
@@ -207,6 +263,20 @@ def native_hook(root: Path) -> Path:
     raw = os.fsdecode(git(root, 'rev-parse','--git-path','hooks/pre-push').strip())
     hook = Path(raw)
     return hook if hook.is_absolute() else root / hook
+
+
+def check_repo_paths(root: Path) -> None:
+    """已被跟踪的文件也检查忽略配置。初始化时先核对，避免冲突后写入仓库。"""
+    import subprocess
+    check_local_paths(git(root, 'ls-files','-z','--','.adep').split(b'\0'))
+    result = subprocess.run(['git','-C',str(root),'check-ignore','--no-index','-z','--stdin'],
+                            input=b'\0'.join(name.encode() for name in DOCS)+b'\0',
+                            capture_output=True, timeout=15, check=False)
+    if result.returncode not in (0,1):
+        raise GateError('无法核对交接路径的忽略规则。')
+    if result.stdout:
+        ignored = '、'.join(os.fsdecode(name) for name in result.stdout.split(b'\0') if name)
+        raise GateError(f'交接文件被忽略：{ignored}。禁止忽略整个 .adep。')
 
 
 def repo_check(directory: Path) -> None:
@@ -232,8 +302,7 @@ def repo_check(directory: Path) -> None:
         raise GateError('本地状态不能使用符号链接。')
     if state(root) is None:
         raise GateError('缺少本工作树状态；由 Leader 调用 repo . --init。')
-    if git(root, 'ls-files', '--', '.adep/state.json').strip():
-        raise GateError('本地状态已被 Git 跟踪；请先处理，不自动解除跟踪。')
+    check_repo_paths(root)
     ignored = subprocess.run(['git','-C',str(root),'check-ignore','-q','--','.adep/state.json'], timeout=15, check=False)
     if ignored.returncode != 0:
         raise GateError('本地状态未正确排除；请修复 ignore 规则。')
@@ -243,31 +312,43 @@ def repo_check(directory: Path) -> None:
     for name in ('.adep/runtime/check', '.adep/tmp/check'):
         if subprocess.run(['git','-C',str(root),'check-ignore','-q','--',name], timeout=15).returncode != 0:
             raise GateError('运行/临时目录未排除；请执行 repo . --init。')
-    if subprocess.run(['git','-C',str(root),'check-ignore','-q','--','.adep/TODO.md'], timeout=15).returncode == 0:
-        raise GateError('交接文件被忽略；禁止忽略整个 .adep。')
     print('【ADEP】项目初始化结构检查通过：',root,'；交接内容及真实运行仍需独立验收。')
 
 
-def migrate_legacy(root: Path) -> None:
+def legacy_pairs(root: Path) -> list[tuple[Path, Path]]:
     """仅迁移具有旧 ADEP 结构的完整文档对；冲突时保留原件。"""
     names = ('TODO.md', 'HANDOFF.md', 'TODO-FIN.md')
     old = [root / n for n in names]
     new = [root / '.adep' / n for n in names]
     if not any(p.exists() or p.is_symlink() for p in old):
-        return
+        return []
     if not all(p.is_file() and not p.is_symlink() for p in old[:2]):
         print('【ADEP】根目录存在未识别文档，保留；请人工确认是否迁移。')
-        return
-    if not all(all('## '+h in p.read_text(encoding='utf-8-sig') for h in headings)
-               for p, headings in zip(old, (TODO_SECTIONS, HANDOFF_SECTIONS))):
-        print('【ADEP】根目录文档不符合旧版结构，保留。')
-        return
+        return []
+    for path, required in zip(old, (TODO_SECTIONS, HANDOFF_SECTIONS)):
+        try:
+            headings, _, issues = document_sections(path.read_text(encoding='utf-8-sig'), path.name)
+        except UnicodeError:
+            print('【ADEP】根目录文件编码未识别，保留原件。')
+            return []
+        if issues or not set(required).issubset(headings):
+            print('【ADEP】根目录文档不符合旧版结构，保留。')
+            return []
     pairs = list(zip(old[:2], new[:2]))
     # 历史归档没有可靠的机器可识别格式，必须人工确认归属。
     if old[2].exists() or old[2].is_symlink():
         print('【ADEP】请确认根目录 TODO-FIN.md 属于 ADEP 后手动迁入 .adep/，不自动移动。')
     if any(b.exists() or b.is_symlink() for a,b in pairs):
         raise GateError('旧版与新版交接文件同时存在；请人工合并，未覆盖任何文件。')
+    return pairs
+
+
+def migrate_legacy(root: Path, pairs: list[tuple[Path, Path]] | None = None) -> None:
+    """只执行已核对的旧文档迁移。归属不明保留原件，绝不覆盖现有交接。"""
+    if pairs is None:
+        pairs = legacy_pairs(root)
+    if not pairs:
+        return
     moved = []
     try:
         for a,b in pairs:
@@ -314,28 +395,37 @@ def repo_install(directory: Path, init: bool) -> None:
             path = root / name
             if path.is_symlink() or (path.exists() and not path.is_file()):
                 raise GateError(f'{name} 不是普通文件，未覆盖。')
-        if (root / '.adep').is_symlink() or git(root,'ls-files','--','.adep/state.json','.adep/runtime','.adep/tmp').strip():
+        check_repo_paths(root)
+        if (root / '.adep').is_symlink() or ((root / '.adep').exists() and not (root / '.adep').is_dir()):
             raise GateError('本地状态目录为符号链接或状态已被跟踪，未自动修改。')
         state(root)  # 不重置进行中任务。
+        pairs = legacy_pairs(root)
+        for name in ('TODO.md','HANDOFF.md','state.json'):
+            template = BASE / 'templates' / name
+            if template.is_symlink() or not template.is_file():
+                raise GateError(f'缺少有效项目模板 {name}，未初始化。')
     if not hook.exists():
         hook.parent.mkdir(parents=True,exist_ok=True)
         command = shlex.quote(Path(sys.executable).resolve().as_posix())+' '+shlex.quote(script.as_posix())
-        hook.write_bytes(('#!/bin/sh\n# ADEP_NATIVE_HOOK\nexec '+command+' git-pre-push "$@"\n').encode())
+        with hook.open('xb') as stream:
+            stream.write(('#!/bin/sh\n# ADEP_NATIVE_HOOK\nexec '+command+' git-pre-push "$@"\n').encode())
         hook.chmod(hook.stat().st_mode | 0o111)
         print('已安装 Git 原生门禁：', hook)
     else:
         print('保留已有 ADEP 原生门禁：', hook)
     if init:
         (root / '.adep').mkdir(exist_ok=True)
-        migrate_legacy(root)
+        migrate_legacy(root, pairs)
         for name in ('.adep/TODO.md','.adep/HANDOFF.md'):
             target = root / name
             if not target.exists():
-                shutil.copy2(BASE / 'templates' / Path(name).name,target)
+                with target.open('xb') as stream:
+                    stream.write((BASE / 'templates' / Path(name).name).read_bytes())
         state_path = root / '.adep' / 'state.json'
         state_path.parent.mkdir(exist_ok=True)
         if not state_path.exists():
-            shutil.copy2(BASE / 'templates' / 'state.json',state_path)
+            with state_path.open('xb') as stream:
+                stream.write((BASE / 'templates' / 'state.json').read_bytes())
         # 仅修改 Git 本地排除清单，不污染项目 .gitignore。
         raw = os.fsdecode(git(root,'rev-parse','--git-path','info/exclude').strip())
         exclude = Path(raw)
@@ -356,7 +446,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='mode',required=True)
     glob = sub.add_parser('global',help='安装全局规则、Hook 与项目初始化工具')
-    glob.add_argument('--keep-claude',action='store_true',help='保留现有全局规则，需手动合并')
+    entry = glob.add_mutually_exclusive_group()
+    entry.add_argument('--compact',action='store_true',help='使用按需阅读入口，保留完整协议和行号索引')
+    entry.add_argument('--keep-claude',action='store_true',help='保留现有全局规则，需手动合并')
     agents = sub.add_parser('agents',help='检查全局专业角色文件')
     agents.add_argument('--check',action='store_true',required=True,help='只读校验安装角色')
     repo = sub.add_parser('repo',help='安装指定仓库原生门禁')
@@ -367,7 +459,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         if args.mode == 'global':
-            global_install(args.keep_claude)
+            global_install(args.keep_claude, args.compact)
         elif args.mode == 'agents':
             check_roles()
         elif args.check:

@@ -4,9 +4,15 @@
 
 [English](README.md) · [详细安装与使用](docs/installation.zh-CN.md) · [开发流程](docs/workflow.md) · [架构说明](docs/architecture.md)
 
-![版本](https://img.shields.io/badge/release-v1.8.0--beta.1-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![许可证](https://img.shields.io/badge/license-MIT-green)
+![版本](https://img.shields.io/badge/release-v1.8.0--beta.2-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![许可证](https://img.shields.io/badge/license-MIT-green)
 
 ADEP（Agentic Development Execution Protocol）是一套面向 AI 编程智能体的研发执行协议。当前落地平台为 Claude Code + Git，通过全局提示词、生命周期 Hooks、项目状态与 Git 原生门禁，将需求、设计、实现、验证、审查和交接连接起来。
+
+## v1.8.0-beta.2 本次变化
+
+- 保留全局协议与 54 个角色原文，补充质疑、改判、纠错与专业反例。查看[场景验收](docs/scenarios.zh-CN.md)。
+- 子任务先交证据再验收，完成前即检查 S9。已结项任务可保留清单返工。同角色多实例优先按真实 ID 匹配。加强交接、活动任务和本地文件保护。
+- 完整入口仍为默认。可用 `python install.py global --compact` 切换为按需阅读入口，完整协议与角色仍在本地。详见[升级说明](docs/installation.zh-CN.md)和[实际验证记录](TEST-RESULTS.md)。
 
 ## 核心能力
 
@@ -39,7 +45,7 @@ python install.py global
 
 详细命令、PowerShell 使用方法、交接模板、第三方 Hook 冲突、Worktree、快照及配置回滚说明见[完整使用指南](docs/installation.zh-CN.md)。
 
-## v1.6 完整专业团队升级
+## 历史 v1.6 完整专业团队升级
 
 一次全局安装部署 54 个专业子 Agent（原有 30 个逐一增强，新增 24 个）。每个角色均定义专业输入、执行判断、职责禁区、专项验收证据与协作对象。Leader 按实际影响和风险组队，新增 UI/UX 设计、设计体系、真实视觉验收及其他专项闭环。详见[完整角色及场景手册](docs/team.zh-CN.md)。不捆绑浏览器、设计工具或生产访问凭据。Hooks、状态及推送门禁不变。
 
@@ -82,7 +88,7 @@ flowchart TD
 python -m unittest discover -s tests -v
 ```
 
-当前为 **v1.8.0-beta.1 公开测试版**。已有 Linux 实际 Git 测试及模拟事件用例；GitHub Actions 提供 Linux、Windows、macOS 测试矩阵，运行结果以仓库实际 CI 为准。尚未完成真实 Claude Code 客户端端到端验证及其他插件兼容性验证。
+当前为 **v1.8.0-beta.2 公开测试版**。已有 Linux 实际 Git 测试及模拟事件用例；GitHub Actions 提供 Linux、Windows、macOS 测试矩阵，运行结果以仓库实际 CI 为准。尚未完成真实 Claude Code 客户端端到端验证及其他插件兼容性验证。
 
 提示词不等同于不可绕过的状态机；设计记录仅检查结构，旧版活动状态可兼容恢复，Worktree 和独立反方审查仍由规则约束，并非每次工具调用均受程序化拦截；本地 Hooks 不是安全沙箱，也不能证明交接文字或测试证据的真实性。标签、删除引用、镜像推送默认不支持。需要强制远程策略时应独立配置服务端检查。
 
@@ -106,4 +112,4 @@ MIT 许可证，详见 [LICENSE](LICENSE)。项目源于发起人制定的工程
 
 ## Production engineering / 生产级工程治理
 
-P0–P9 专项检查与 54 个角色职责增强：[生产级工程治理](docs/production.zh-CN.md)。原有程序门禁不变；新增专项为提示词与证据约束。
+P0–P9 专项检查与 54 个角色职责增强：[生产级工程治理](docs/production.zh-CN.md)。P 项由角色按证据判断。beta.2 另加强了任务、交接与 Git 结构检查。

@@ -55,3 +55,7 @@ The main session retains Leader authority. User-scoped specialist definitions un
 ## v1.6 full-team governance
 
 The 54-role catalogue adds domain-level responsibility contracts and coverage routing without changing the executable gates. UI work has design, implementation and independent visual-verification responsibilities. See [team catalogue](team.zh-CN.md).
+
+## v1.8.0-beta.2
+
+The optional compact entry points to the full installed protocol with a generated section index. The default entry stays complete. The local CLI checks evidence before accepting a task or persisting completion. Reopening the same task preserves its work list while invalidating delivery claims. Local state, temporary files and runtime directories are checked against the index and the evaluated tree. This does not scan every ancestor commit. See the [upgrade guide](installation.zh-CN.md).

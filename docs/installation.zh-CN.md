@@ -1,4 +1,4 @@
-# ADEP v1.7 — 安装与使用
+# ADEP v1.8.0-beta.2 — 安装与使用
 
 本包面向 Claude Code + Git。保留上一版 Leader 强制委派与 S0–S9 工作流，并修正所有 Push 前无例外交接的要求。使用 Python 3.10+ 标准库与 Git，无 pip 依赖。Windows 需要 Git for Windows / Git Bash；Linux、macOS 使用 shell。推荐 Claude Code ≥ 2.1.295（`onFailure: block` 支持版本）。实际安装前执行 `claude --version`、`git --version`、`python --version`。本包没有在真实 Claude Code 或 Windows 客户端运行，测试仅覆盖 Python/Git 及模拟事件。
 
@@ -11,6 +11,22 @@ python install.py global
 ```
 
 该命令安装全局 CLAUDE.md、合并八类 Hook 配置，并将校验脚本、项目初始化工具和模板一并部署到 `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/`。备份已有 settings.json 和有差异的 CLAUDE.md；默认以本包协议替换全局 CLAUDE.md，请将原规则中仍需保留的自定义内容合并回来。如需保留原规则自行合并，运行 `python install.py global --keep-claude`。其他 Hook、模型及权限配置保留。不执行 commit 或 push。
+
+### 从 beta.1 升级或切换入口
+
+在新版解压目录中选择其中一种安装方式，完成后重启 Claude Code。自定义规则较多时优先保留并手工合并。请在安装前停下并行的安装或配置修改。
+
+| 命令 | 全局 CLAUDE.md | 适用情况 |
+| --- | --- | --- |
+| `python install.py global` | 默认安装完整原文，也用于从短入口切回 | 需要启动时具有完整规则，或工具无法按路径读取 |
+| `python install.py global --compact` | 写入任务分流、必要约束及自动生成的完整章节行号索引 | 希望按阶段取用协议，具备读取安装路径的能力 |
+| `python install.py global --keep-claude` | 保留当前入口，手工合并 | 已维护独立规则，暂不替换全局文件 |
+
+三者都部署完整 `hooks/adep/CLAUDE.md`、校验器、模板与 54 个角色。短入口和保留入口互斥。短入口只减少入口文本，不保证模型实际按需读取，也不能保证总用量降低。索引对应安装时的完整协议，升级短入口请继续显式带 `--compact`。手工改过该副本或移动了配置目录时，先核对路径与行号。`--keep-claude` 只保留全局入口，不会自动合并用户改写的受管角色。
+
+安装器检查关键源文件、角色冲突及目标路径，变更前备份原受管文件。相同配置不重复写入。单文件用原子替换，多文件安装中途发生磁盘或权限错误时仍需核对各备份。升级保留已有项目状态，不导入别的 worktree 的任务。若曾手工包装旧 ADEP 脚本，安装器会保留无法明确识别的自定义命令，升级后请在 `/hooks` 核对有无重复执行。
+
+`python install.py agents --check` 核对分发和用户级角色文件。`/agents` 与 `/hooks` 用于核对实际客户端。完整工程情景见[手工验收示例](scenarios.zh-CN.md)。
 
 **以后不需要用户逐项目安装。** Leader 收到正式开发需求，在 S0 识别 Git 工作树后自主运行全局工具（以下是 AI 执行的命令，不是用户的重复安装步骤）：
 
@@ -27,7 +43,7 @@ Python 3.10+；PowerShell 使用实际配置目录的绝对路径。命令可从
 
 ### 手动安装或合并
 
-推荐使用全局安装器；手动安装还须部署 `install.py`、`settings.json`、`CLAUDE.md`、`templates/` 和 `agents/` 分发副本到全局 `hooks/adep/`，并安装全局 CLAUDE.md 与用户级 `agents/`（不得覆盖其他同名角色）。将 `hooks/adep.py` 复制至 `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py`，将包内 `settings.json` 的各事件合并到现有配置，不要覆盖其他设置。然后由 Leader 在 S0 按 `repo --init` 安装原生 Hook。已有 `core.hooksPath` 或第三方 `pre-push` 时安装脚本拒绝覆盖；需由仓库负责人手动串联：在有效 `pre-push` 中先将标准输入原样保存到临时文件，再分别以该文件作为 stdin 调用已有检查器和 `python /绝对路径/adep.py git-pre-push "$@"`，任意非零即退出，最后清理临时文件。确保有效 Hook 内含 `ADEP_NATIVE_HOOK` 标记，保留原有逻辑并设置执行权限；不要仅添加标记而不实际调用脚本。不要使用共享 hooksPath 时不加审查地安装到所有仓库。
+推荐使用全局安装器；手动安装还须部署 `install.py`、`settings.json`、`CLAUDE.md`、`templates/`（含 `compact.md`）和 `agents/` 分发副本到全局 `hooks/adep/`，并安装全局 CLAUDE.md 与用户级 `agents/`（不得覆盖其他同名角色）。将 `hooks/adep.py` 复制至 `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py`，将包内 `settings.json` 的各事件合并到现有配置，不要覆盖其他设置。然后由 Leader 在 S0 按 `repo --init` 安装原生 Hook。已有 `core.hooksPath` 或第三方 `pre-push` 时安装脚本拒绝覆盖；需由仓库负责人手动串联：在有效 `pre-push` 中先将标准输入原样保存到临时文件，再分别以该文件作为 stdin 调用已有检查器和 `python /绝对路径/adep.py git-pre-push "$@"`，任意非零即退出，最后清理临时文件。确保有效 Hook 内含 `ADEP_NATIVE_HOOK` 标记，保留原有逻辑并设置执行权限；不要仅添加标记而不实际调用脚本。不要使用共享 hooksPath 时不加审查地安装到所有仓库。
 
 ## 2. 八种 Claude Code Hook 和一个 Git Hook
 
@@ -67,6 +83,12 @@ Python 3.10+；PowerShell 使用实际配置目录的绝对路径。命令可从
 
 PowerShell 用 `$env:CLAUDE_CONFIG_DIR` 或 `$HOME/.claude/hooks/adep/adep.py` 的实际路径，不要直接使用 Bash 参数展开语法。`check` 仅检查 HEAD 已提交快照，实际推送仍由原生 Hook 检查。已有远程分支必须相对真实远程旧提交更新两份交接；远程旧对象本地缺失时先 fetch。首次推送按最新提交及其父节点检查两份文档是否更新，因此从旧分支直接创建远程分支也可能需要专门提交一次新的交接。无引用更新的 no-op push 检查 HEAD 快照，但无需无意义地创建提交。非 HEAD 分支可由原生 Hook 直接校验；Claude 预检额外要求当前 HEAD 也具备有效交接（保守设计，必要时切换实际待推送分支）。默认不支持标签、删除引用、镜像推送；这类操作需要另外设计并获授权，不应关闭 Hook 来处理。
 
+### beta.2 交接兼容检查
+
+- 两份交接仍使用原固定标题。每个必需二级标题只出现一次。`任务状态` 节含真实勾选项，`立即执行步骤` 节含闭合的 Markdown 命令块，至少一行非空、非纯 # 或 // 注释。旧文档如把命令放在别处，把可执行的下一步放回对应章节即可。不执行交接里的命令。SHA256 行不能代替章节内容。
+- `repo --check` 同时检查两份交接的忽略配置，包括已跟踪文件。`stamp` 要求索引中存在最新普通 TODO 文件。项目检查、快照与实际提交树检查拒绝本地 `.adep/state.json`、`.adep/.state.json-*.tmp`、`.adep/tmp/` 与 `.adep/runtime/`。遇到跟踪冲突先核查并保留原件，未经授权不得清理用户索引或改写历史。校验对象为指定快照，未逐一审计历史祖先提交。
+- 旧项目的本地 `pre-push` 若指向已移除的 Python 或全局脚本，先由负责人核实路径和其他检查器再修复。文件标记与执行位只是一部分证据，仍须真实推送验证。
+
 ## 4. Leader 状态与任务证据
 
 `.adep/state.json` 是每个工作树的本地辅助状态，不进入 Git，也不替代跨会话 TODO/HANDOFF。初始化为 `idle`，只读问答可以保持 idle。正式任务开始时由 Leader 写入 `active` 与真实阶段；结束前用 `completed`/`S9`，等用户确认或遇到真实阻塞时用 `awaiting_confirmation`/`blocked` 并填写 reason。恢复会话时依据仓库文档核对状态。禁止为了放行而提前设置完成或 idle。
@@ -100,6 +122,32 @@ PowerShell 用 `$env:CLAUDE_CONFIG_DIR` 或 `$HOME/.claude/hooks/adep/adep.py` �
 - S9 的 validation、review、handoff 填真实命令/结果、审查结论、交接位置；不要填占位符或假证据。状态字段的内容检查不是自动执行测试。不得从状态或文档提取任意命令自动执行。
 - 同一工作树默认只有一个 Leader 管理状态，避免多个会话复用相同任务 ID 或并发写状态。并行 Agent 在各自文件边界工作，Leader 串行汇总；独立 worktree 的状态不自动同步，需在其工作树登记相关任务，或由 Leader 在主工作树验证真实结果。
 - `Stop`/`SubagentStop` 遇到 stop_hook_active 时允许结束回合以避免死循环；这不是验收通过。`TeammateIdle` 若任务无法继续应显式记录真实 blocked 原因。事件缺失、用户中断、平台错误时不保证运行这些门禁。
+
+### beta.2 任务交接与返工
+
+Leader 先执行 `state show`。进行中工作按现有事实续接，禁止改回 idle。等用户确认或遇阻时，切换状态须填写实际原因。解阻后先恢复 active。上次已完成且确为新任务，核对归档及交接再执行 `state reset --confirm`。同一已结项任务发现缺陷则使用 `state reopen`，不清空任务清单。
+
+下例仅说明参数。实际任务 ID、范围、身份和证据均取自本次运行。受管状态由 Leader 更新。以下各段在对应条件下单独使用。
+
+```bash
+ADEP="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py"
+python "$ADEP" state show
+# 已登记 owner / scope 的活动子任务提交真实证据
+python "$ADEP" state task "$TASK_ID" --json '{"status":"ready_for_review","result":"补充超时重试场景","validation":"重放同一请求两次，数据库新增一条记录","remaining":"待核对整体联调"}'
+# Leader 独立核对上述范围、证据和影响，再单独接收，禁止在接收时偷换成果
+python "$ADEP" state task "$TASK_ID" --json '{"status":"accepted"}'
+```
+
+```bash
+# 仅用于同一已结项任务返工。--stage 选择实际根因阶段 S0 至 S8
+python "$ADEP" state reopen --stage S6 --reason "补查请求超时后的重复落库问题"
+# 针对需返工的子任务重新提交，原有 owner 和 scope 可沿用
+python "$ADEP" state task "$TASK_ID" --json '{"status":"active"}'
+```
+
+- 原任务仍在进行时用 `state update` 回退。阶段回退、级别变化、恢复、重新登记设计、返工和子任务证据变化会清除失效的整体验证、审查与交接结论。回退 S0–S3 重新设计。已处 S3 而证据失效时先回 S2 再进 S3。重开后保留清单，需由 Leader 识别受影响的条目并逐项退回，禁止复用失效的验收。
+- 写入 `completed` 前要求 active 任务到 S9，适用设计、两份交接、三项整体结论与已验收子任务齐备。已有 completed 记录仍可修正有效交付字段。单写“OK”“通过”“已完成”等空结论会被拒绝。Stop 再做检查，原防停止循环逻辑保留。任务受阻仍允许如实报告有限交付，不能用状态冒充通过。
+- 双方都有 agent_id 时优先按实例匹配。缺少 ID 的旧记录或只有队友名称的事件仍回退到名称，须保持可唯一定位，避免同名歧义。
 
 ### 4.1 v1.2 状态维护与故障恢复
 
@@ -137,6 +185,9 @@ L2 默认使用独立 Worktree，L3 在环境及权限允许时必须使用；�
 先保留当前配置备份，再按需恢复 `CLAUDE.md.adep-backup-*` 和 `settings.json.adep-backup-*`，或只移除 ADEP 的各事件入口；避免覆盖后来新增的配置。重启 Claude Code。单仓库 Git 原生 Hook 只有确认文件为 ADEP 安装且无其他用户修改时，才可由仓库管理员移除；保留 TODO/HANDOFF 和项目历史。卸载是用户管理操作，不是允许开发 Agent 为通过门禁而执行的步骤。
 
 ## 7. 官方接口参考
+
+- [Claude Code 上下文与规则文件](https://code.claude.com/docs/en/memory)
+- [Claude Code 子 Agent 的上下文与协作](https://code.claude.com/docs/en/sub-agents)
 
 - Claude Code Hooks reference: https://code.claude.com/docs/en/hooks （事件、输入、退出码、onFailure、matcher）
 - Git githooks: https://git-scm.com/docs/githooks#_pre_push （实际推送引用输入）
