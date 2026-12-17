@@ -1,5 +1,6 @@
 """只读对比指定的 beta.1 原包，不解压、不执行包内代码。"""
 import argparse
+import json
 import hashlib
 from pathlib import Path
 from zipfile import ZipFile
@@ -22,7 +23,12 @@ def verify(archive: Path) -> None:
             a, b = old.read(entry), path.read_bytes()
             if a == b:
                 identical += 1
-            if name.startswith(('tests/','.github/','templates/')) or name in ('settings.json','LICENSE'):
+            if name=='settings.json':
+                before,after=json.loads(a),json.loads(b)
+                extra=after['hooks'].pop('UserPromptSubmit',None)
+                if after!=before or not extra:
+                    raise SystemExit('原 8 类 Hook 发生变化或缺少模式入口')
+            if name.startswith(('tests/','.github/','templates/')) or name=='LICENSE':
                 if a != b:
                     raise SystemExit(f'原基线文件发生变更 {name}')
             if name.startswith('agents/') or name == 'CLAUDE.md':
@@ -37,7 +43,7 @@ def verify(archive: Path) -> None:
         if (BASE/'docs/test-results-v1.8.0-beta.1.md').read_bytes()!=old.read('adep/TEST-RESULTS.md'):
             raise SystemExit('缺少原测试记录副本')
         print(f'原包 {len(entries)} 个文件路径全部保留，{identical} 个逐字节一致。')
-        print(f'全局协议和 {roles} 个角色的原文逐行按序保留。原测试、事件配置、模板及角色头未变。')
+        print(f'全局协议和 {roles} 个角色的原文逐行按序保留。原测试、8 类原事件、模板及角色头保留。')
 
 
 if __name__ == '__main__':

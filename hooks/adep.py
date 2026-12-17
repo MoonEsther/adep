@@ -19,7 +19,7 @@ from pathlib import Path
 
 DOCS = ('.adep/TODO.md', '.adep/HANDOFF.md')
 STATE = '.adep/state.json'
-EVENTS = frozenset(('SessionStart', 'PreToolUse', 'PreCompact', 'TaskCompleted', 'SubagentStop', 'Stop', 'PostToolUse', 'TeammateIdle'))
+EVENTS = frozenset(('UserPromptSubmit','SessionStart', 'PreToolUse', 'PreCompact', 'TaskCompleted', 'SubagentStop', 'Stop', 'PostToolUse', 'TeammateIdle'))
 STATUSES = ('idle', 'active', 'awaiting_confirmation', 'blocked', 'completed')
 STAGES = tuple(f'S{i}' for i in range(10))
 LEVELS = ('unclassified', 'L1', 'L2', 'L3')
@@ -857,8 +857,108 @@ def additional(event: str, message: str) -> None:
     print(json.dumps({'hookSpecificOutput': {'hookEventName': event, 'additionalContext': message}}, ensure_ascii=False))
 
 
+# 模式单独存放于用户配置目录，不写入项目、状态或受版本控制的交接。
+MODE_HINTS = {
+    'FULL': '按既有完整协议，先区分只读与开发。核对旧任务和实际差异，勿自动复用验收。',
+    'LITE': '仅本次简化。核实需求、边界与基线，最小改动，执行针对性验证并说明风险。无需初始化、分阶段记录或强制委派。',
+    'OFF': '仅本次停用 ADEP 开发流程。按用户与项目要求工作，不初始化、不改写旧任务、不强制阶段、架构、TDD 或委派。'
+}
+MODE_PREFIX = re.compile(
+    r'^(?:\[ADEP:(FULL|LITE|OFF|CONTINUE)\]'
+    r'|(?:本次|这次)(?:开发|任务)?[ \t]*(?:不使用|不用|关闭|停用)[ \t]*ADEP(?:[ \t]*(?:开发)?规范)?'
+    r'(?=$|[。！!，,：:；;\r\n]))',re.I)
+
+
+def mode_file(session: str) -> Path:
+    config = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home()/'.claude').expanduser().resolve()
+    folder = config/'hooks'/'adep'/'modes'
+    for item in (folder.parent.parent,folder.parent,folder):
+        if item.is_symlink() or getattr(item,'is_junction',lambda:False)():
+            raise GateError('模式目录不能是链接。')
+    path = folder/(digest({'session':session})+'.json')
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise GateError('模式记录路径异常。')
+    return path
+
+
+def workflow_mode(root: Path, event: str, payload: dict) -> str:
+    """仅识别用户消息开头的明确指令。后续独立输入恢复 FULL，续办须明确。"""
+    session = payload.get('session_id')
+    valid = isinstance(session,str) and bool(session.strip())
+    path = mode_file(session) if valid else None
+    scope = digest({'worktree':str(root)})
+    prior = 'FULL'
+    saved = {}
+    if path and path.exists():
+        try:
+            saved = parse_json(path.read_bytes(),'模式记录')
+            now = int(time.time())
+            if (saved.get('scope')==scope and saved.get('mode') in ('LITE','OFF')
+                    and type(saved.get('until')) is int and now < saved['until'] <= now+86400):
+                prior = saved['mode']
+        except (GateError, OSError, ValueError):
+            prior = 'FULL'
+    if event=='SessionStart' and payload.get('source')!='compact':
+        if path:
+            path.unlink(missing_ok=True)
+        return 'FULL'
+    if event!='UserPromptSubmit':
+        if prior!='FULL' and saved.get('finished'):
+            return 'FULL'
+        if prior!='FULL' and event=='Stop':
+            # 回合结束立即停止临时豁免，仅允许下一条明确的续办指令重新选择。
+            saved['finished']=True
+            atomic_write(path,json.dumps(saved).encode())
+        return prior
+    raw = payload.get('prompt')
+    match = MODE_PREFIX.match(raw.strip()) if isinstance(raw,str) else None
+    request = (match.group(1) or 'OFF').upper() if match else 'FULL'
+    choice = prior if request=='CONTINUE' else request
+    if not path:
+        choice = 'FULL'
+    elif choice=='FULL':
+        path.unlink(missing_ok=True)
+    else:
+        path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+        data = {'scope':scope,'mode':choice,'until':int(time.time())+86400}
+        atomic_write(path,json.dumps(data).encode())
+    if match or prior!='FULL':
+        note = '缺少有效会话 ID，未切换。' if not valid else ''
+        if request=='CONTINUE' and prior=='FULL':
+            note += '无可续用的临时模式。'
+        additional(event, f'【ADEP {choice}】'+note+MODE_HINTS[choice]+
+                   ' 所有模式保留上级规则、项目限制、权限、Git 推送与交接门禁。')
+    return choice
+
+
+def lite_diff(root: Path, payload: dict) -> None:
+    """LITE 仅提醒当前编辑的差异问题，不读写旧 ADEP 任务。"""
+    tool = payload.get('tool_input')
+    name = tool.get('file_path') if isinstance(tool,dict) else None
+    if not isinstance(name,str):
+        return
+    target = (Path(payload.get('cwd') or root)/name).resolve()
+    if target.is_relative_to(root):
+        rel = target.relative_to(root).as_posix()
+        try:
+            for flag in ([],['--cached']):
+                git(root,'--literal-pathspecs','diff',*flag,'--check','--',rel)
+        except GateError:
+            additional('PostToolUse','【ADEP LITE】当前编辑未通过 Git 差异检查或检查失败。请核实并验证。')
+
+
+
 def lifecycle(root: Path, event: str, payload: dict) -> None:
     """各生命周期事件只检查自己负责的边界，避免只读工作被全局任务误拦截。"""
+    selected = workflow_mode(root,event,payload)
+    if event=='UserPromptSubmit':
+        return
+    if selected!='FULL':
+        if event=='SessionStart':
+            print(f'【ADEP {selected}】'+MODE_HINTS[selected]+' 保留权限、项目约束和推送门禁。')
+        elif event=='PostToolUse' and selected=='LITE':
+            lite_diff(root,payload)
+        return
     try:
         s = state(root)
     except DiagnosticError:
@@ -1012,6 +1112,8 @@ def main() -> int:
                 try:
                     root = root_at(cwd)
                 except GateError:
+                    if event=='UserPromptSubmit':
+                        workflow_mode(cwd.resolve(),event,payload)
                     return 0  # 非 Git 目录不启用项目生命周期门禁。
                 lifecycle(root, event, payload)
         else:

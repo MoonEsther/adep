@@ -21,11 +21,92 @@ else:
 CONFIG = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude').expanduser().resolve()
 
 
+BACKUP_LIMIT = 2
+BACKUP_TIME = '%Y%m%d-%H%M%S-%f'
+
+
 def backup(path: Path) -> Path:
-    """备份现有文件，不覆盖已有备份。"""
-    dst = path.with_name(path.name + '.adep-backup-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
-    shutil.copy2(path, dst)
+    """独占创建，避免时间戳碰撞时覆盖既有备份。"""
+    dst = path.with_name(path.name+'.adep-backup-'+datetime.datetime.now().strftime(BACKUP_TIME))
+    with path.open('rb') as source, dst.open('xb') as output:
+        try:
+            shutil.copyfileobj(source,output)
+            output.flush()
+            os.fsync(output.fileno())
+        except OSError:
+            output.close()
+            dst.unlink(missing_ok=True)
+            raise
+    shutil.copystat(path,dst)
     return dst
+
+
+def backup_candidates(keep_claude: bool = False) -> list[Path]:
+    """只扫描已知安装目录，按目录和原文件分组。复制时保留了 mtime，故按文件名时间排序。"""
+    target = CONFIG/'hooks'/'adep'
+    roles = {name+'.md' for name in ROLE_NAMES}
+    managed = {
+        CONFIG: {'settings.json'} if keep_claude else {'settings.json','CLAUDE.md'},
+        target: {'settings.json','CLAUDE.md','adep.py','install.py'},
+        target/'templates': {'TODO.md','HANDOFF.md','state.json','compact.md'},
+        target/'agents': roles,
+        CONFIG/'agents': roles,
+    }
+    def linked(item: Path) -> bool:
+        if item.is_symlink():
+            return True
+        # Python 3.10/3.11 在 Windows 上也要识别 junction 等重解析点。
+        return os.name=='nt' and bool(getattr(item.lstat(),'st_file_attributes',0) & 0x400)
+    result = []
+    for folder, names in managed.items():
+        if not folder.is_dir() or any(linked(item) for item in (folder,*folder.parents)
+                                     if item.is_relative_to(CONFIG)):
+            continue
+        groups: dict[str,list[Path]] = {}
+        for item in folder.iterdir():
+            name,sep,stamp = item.name.rpartition('.adep-backup-')
+            if not sep or name not in names or not re.fullmatch(r'[0-9]{8}-[0-9]{6}-[0-9]{6}',stamp):
+                continue
+            try:
+                datetime.datetime.strptime(stamp,BACKUP_TIME)
+            except ValueError:
+                continue
+            if item.is_file() and not linked(item):
+                groups.setdefault(name,[]).append(item)
+        for name,items in groups.items():
+            active = folder/name
+            if not active.is_file() or linked(active):
+                continue
+            if name in roles and ROLE_MARKER not in active.read_text(encoding='utf-8',errors='replace'):
+                continue
+            result.extend(sorted(items,key=lambda item:item.name,reverse=True)[BACKUP_LIMIT:])
+    return result
+
+
+def rotate_backups(*, preview: bool, keep_claude: bool = False) -> None:
+    """仅在全局部署成功后清理。失败保留文件并给出提示，不将已完成的安装报成回滚。"""
+    try:
+        candidates = backup_candidates(keep_claude)
+    except OSError as exc:
+        if preview:
+            raise
+        print(f'【ADEP】安装已完成，备份扫描未完成：{exc}',file=sys.stderr)
+        return
+    if preview:
+        for path in candidates:
+            print('将清理：',path)
+        print(f'预览共 {len(candidates)} 份，每个文件保留最近 {BACKUP_LIMIT} 份。未删除文件。')
+        return
+    count=0
+    for path in candidates:
+        try:
+            if path.is_file() and not path.is_symlink():
+                path.unlink()
+                count+=1
+        except OSError as exc:
+            print(f'【ADEP】旧备份未清理：{exc}',file=sys.stderr)
+    print(f'【ADEP】已清理 {count} 份旧安装备份，每个文件保留最近 {BACKUP_LIMIT} 份。')
+
 
 
 # 发布包的固定角色清单仅用于完整性检查，实际角色能力以各 Markdown 定义为准。
@@ -254,6 +335,7 @@ def global_install(keep_claude: bool = False, compact: bool = False) -> None:
         if settings.exists():
             print('配置备份：', backup(settings))
         atomic_write(settings, data)
+    rotate_backups(preview=False,keep_claude=keep_claude)
     print('已合并 Claude Code 配置：', settings)
     print('请重启 Claude Code，使用 /hooks 和 /agents 检查事件与角色是否加载。')
 
@@ -452,6 +534,9 @@ def main() -> int:
     entry = glob.add_mutually_exclusive_group()
     entry.add_argument('--compact',action='store_true',help='使用按需阅读入口，保留完整协议和行号索引')
     entry.add_argument('--keep-claude',action='store_true',help='保留现有全局规则，需手动合并')
+    backups = sub.add_parser('backups',help='只读预览下一次全局升级会清理的已有旧备份')
+    backups.add_argument('--preview',action='store_true',required=True)
+    backups.add_argument('--keep-claude',action='store_true',help='预览保留全局规则时的清理范围')
     agents = sub.add_parser('agents',help='检查全局专业角色文件')
     agents.add_argument('--check',action='store_true',required=True,help='只读校验安装角色')
     repo = sub.add_parser('repo',help='安装指定仓库原生门禁')
@@ -463,6 +548,8 @@ def main() -> int:
     try:
         if args.mode == 'global':
             global_install(args.keep_claude, args.compact)
+        elif args.mode == 'backups':
+            rotate_backups(preview=True,keep_claude=args.keep_claude)
         elif args.mode == 'agents':
             check_roles()
         elif args.check:

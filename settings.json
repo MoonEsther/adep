@@ -100,6 +100,18 @@
           }
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if python3 -c \"import sys; sys.exit(sys.version_info < (3, 10))\" >/dev/null 2>&1; then PY=python3; else PY=python; fi; \"$PY\" \"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py\" claude UserPromptSubmit",
+            "shell": "bash",
+            "timeout": 30
+          }
+        ]
+      }
     ]
   }
 }

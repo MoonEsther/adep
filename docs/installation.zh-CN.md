@@ -1,6 +1,26 @@
-# ADEP v1.8.0-beta.3 — 安装与使用
+# ADEP v1.8.0-beta.4 — 安装与使用
 
 本包面向 Claude Code + Git。保留上一版 Leader 强制委派与 S0–S9 工作流，并修正所有 Push 前无例外交接的要求。使用 Python 3.10+ 标准库与 Git，无 pip 依赖。Windows 需要 Git for Windows / Git Bash；Linux、macOS 使用 shell。推荐 Claude Code ≥ 2.1.295（`onFailure: block` 支持版本）。实际安装前执行 `claude --version`、`git --version`、`python --version`。本包没有在真实 Claude Code 或 Windows 客户端运行，测试仅覆盖 Python/Git 及模拟事件。
+
+### beta.4 模式入口
+
+使用新版目录的安装器升级。默认安装完整规则，使用短入口时继续加 `--compact`。使用 `--keep-claude` 时还需合并新版开头的模式规则和 §5.1。重启，确认 `/hooks` 中出现 UserPromptSubmit，另有原有八类事件。按[开发模式说明](modes.zh-CN.md)做一次隔离测试。下文的常规初始化、阶段和状态登记针对 FULL。推送交接门禁适用所有模式。
+
+### 安装备份默认保留两份
+
+成功执行 `global` 或 `global --compact` 后，按**所在目录和原文件名**分别保留最近两份 ADEP 安装备份。当前文件不计入。每个实际变更的文件仍先备份再替换。升级也会整理此前积累的旧备份，即使本次该文件未变化。未变化的文件不重复备份。全局安装未完成时不执行轮换。
+
+在新版解压目录预览当前已有的超额备份，命令只读。
+
+```bash
+python install.py backups --preview
+```
+
+若使用 `global --keep-claude`，预览也可加 `--keep-claude`。此模式跳过用户全局 CLAUDE.md 及其备份，安装分发副本和其他文件仍轮换。预览仅列出当前已有的超额文件；实际升级如为某文件新增一份备份，原第二新的备份也可能被淘汰。
+
+- 按文件名中的日期时间排序，格式为 `原文件名.adep-backup-YYYYMMDD-HHMMSS-ffffff`。例如某文件有 5 份旧备份且本次又修改了它，成功升级后只留下最新的两份，另 4 份删除。按文件保留，不保证同一批次的完整环境回滚。
+- 仅检查用户配置根目录、hooks/adep、其 templates 与 agents、用户级 agents 中对应的受管文件。不同位置的同名文件分开计数。跳过非标准命名、无效日期、符号链接及缺失原文件的组。项目交接、检查点、Git 内的状态恢复备份与损坏原件不在清理范围内。
+- 如需永久保留某份历史自定义配置，请在升级前移出这些目录，或改为其他命名。与安装器格式完全相同的手工副本无法区分。不要并发运行多个安装器。文件被占用或权限不足时保留文件并提示，解除问题后再执行升级即可重试。
 
 ### beta.3 升级提示
 
@@ -14,7 +34,7 @@
 python install.py global
 ```
 
-该命令安装全局 CLAUDE.md、合并八类 Hook 配置，并将校验脚本、项目初始化工具和模板一并部署到 `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/`。备份已有 settings.json 和有差异的 CLAUDE.md；默认以本包协议替换全局 CLAUDE.md，请将原规则中仍需保留的自定义内容合并回来。如需保留原规则自行合并，运行 `python install.py global --keep-claude`。其他 Hook、模型及权限配置保留。不执行 commit 或 push。
+该命令安装全局 CLAUDE.md、合并九类 Hook 配置，并将校验脚本、项目初始化工具和模板一并部署到 `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/`。备份已有 settings.json 和有差异的 CLAUDE.md；默认以本包协议替换全局 CLAUDE.md，请将原规则中仍需保留的自定义内容合并回来。如需保留原规则自行合并，运行 `python install.py global --keep-claude`。其他 Hook、模型及权限配置保留。不执行 commit 或 push。
 
 ### 从 beta.1 升级或切换入口
 
@@ -43,16 +63,17 @@ python "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/install.py" repo . --chec
 
 Python 3.10+；PowerShell 使用实际配置目录的绝对路径。命令可从项目子目录执行。只读问答及非 Git 项目不创建文件；SessionStart 只提示，不自动写入。所有正式 Git 开发（包括 L1）初始化缺失的 .adep/TODO.md、.adep/HANDOFF.md、本地状态与原生 Hook；.adep/TODO-FIN.md 按需归档时创建。已有文件保留，模板须填入真实内容。Leader 将状态设为 active，登记真实 level（L1/L2/L3），维护真实阶段；L2/L3 在 S3 通过设计记录门禁再进入 S4。`--check` 仅验证初始化结构，不代替验收。已有第三方 Hook、自定义 hooksPath 或权限冲突时不得覆盖，须安全处理；状态已被跟踪时须先解决。Git worktree 共享原生 Hook，各自初始化独立状态。初始化不授予提交和推送权限。
 
-重启 Claude Code，输入 `/hooks` 确认 8 个事件均已加载。普通 Bash 命令应正常执行；如果 Python/脚本/Hook 崩溃，PreToolUse 的 `onFailure: block` 会阻止 Bash/PowerShell（不仅是 Push），请修复安装，不要关闭门禁继续推送。独立检查脚本：`python -m unittest discover -s tests -v`（在解压目录执行）。
+重启 Claude Code，输入 `/hooks` 确认 9 个事件均已加载。普通 Bash 命令应正常执行；如果 Python/脚本/Hook 崩溃，PreToolUse 的 `onFailure: block` 会阻止 Bash/PowerShell（不仅是 Push），请修复安装，不要关闭门禁继续推送。独立检查脚本：`python -m unittest discover -s tests -v`（在解压目录执行）。
 
 ### 手动安装或合并
 
 推荐使用全局安装器；手动安装还须部署 `install.py`、`settings.json`、`CLAUDE.md`、`templates/`（含 `compact.md`）和 `agents/` 分发副本到全局 `hooks/adep/`，并安装全局 CLAUDE.md 与用户级 `agents/`（不得覆盖其他同名角色）。将 `hooks/adep.py` 复制至 `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py`，将包内 `settings.json` 的各事件合并到现有配置，不要覆盖其他设置。然后由 Leader 在 S0 按 `repo --init` 安装原生 Hook。已有 `core.hooksPath` 或第三方 `pre-push` 时安装脚本拒绝覆盖；需由仓库负责人手动串联：在有效 `pre-push` 中先将标准输入原样保存到临时文件，再分别以该文件作为 stdin 调用已有检查器和 `python /绝对路径/adep.py git-pre-push "$@"`，任意非零即退出，最后清理临时文件。确保有效 Hook 内含 `ADEP_NATIVE_HOOK` 标记，保留原有逻辑并设置执行权限；不要仅添加标记而不实际调用脚本。不要使用共享 hooksPath 时不加审查地安装到所有仓库。
 
-## 2. 八种 Claude Code Hook 和一个 Git Hook
+## 2. 九种 Claude Code Hook 和一个 Git Hook
 
 | 事件 | 行为 | 作用范围 |
 |---|---|---|
+| UserPromptSubmit | 识别明确的单次模式指令，普通输入恢复 FULL | 同一会话和工作树 |
 | SessionStart | 提示初始化；注入 TODO、HANDOFF 各最多 3500 字符及当前阶段提示 | 所有 Git 工作树；只读提示 |
 | PreToolUse | 识别 Bash/PowerShell 常见直接推送，检查原生 Hook、已提交交接和 HEAD 快照；拒绝复合推送和显式跳过 Hook | 全局；未安装原生 Hook 的仓库也拒绝识别到的推送 |
 | PreCompact | 手动压缩前检查交接结构；自动压缩保留恢复指令及缺失提示 | 活动状态项目；自动压缩不强拦截以免无法恢复 |
