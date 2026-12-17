@@ -6,7 +6,7 @@
 ## 关键决策与约束
 - 按用户要求使用完整模式安装（未使用 `--compact`）：`python install.py global` 更新全局规则、Hooks、安装器与 54 个角色，原文件保留 `.adep-backup-20261217-141102-*` 与修复后钩子备份 `.adep-backup-20261217-141417-*`。
 - Windows 实测发现 `hooks/adep.py` 的 `stamp` 使用文本模式 `write_text` 会在已有 CRLF 交接文件上产生双重换行，导致 `test_delivery` 失败；已最小修复为按原换行风格 `write_bytes` 写回并重新安装全局钩子，未改变校验规则。
-- 改动范围：用户提供的 beta.2 更新 + 以上 stamp 修复 + `TEST-RESULTS.md` 的 Windows 复验补充。
+- 改动范围：用户提供的 beta.2 更新 + 以上 stamp 修复 + `TEST-RESULTS.md` 的 Windows 复验补充 + 按用户要求在 `CLAUDE.md` 顶部记录本仓库维护约定（仅适用于 adep 仓库自身：只需全局安装与代码提交推送，无需遵循完整 ADEP 流程）。
 
 ## 任务进度
 - [x] 核对 beta.2 变更（严格待验收/已验收、S9/Stop 同条件、state reopen、compact 入口、安装前检查与迁移改进、新增 test_delivery/test_upgrade 等）。
@@ -39,4 +39,4 @@ python "$HOME/.claude/hooks/adep/adep.py" state show
 ## 权限与交接边界
 用户已明确授权执行完整模式安装并推送本次更新。本次仅修复 stamp 换行问题与补充验证记录，未执行强制推送、标签、分支删除或镜像推送操作。
 
-代码快照 SHA256: ab8746d4bbce2a2110b1dc25dbc5a8c69239797d7613124555d9d8275e40bfc2
+代码快照 SHA256: 12fc55d352fdbd3b46857ee26832a3af8da9d0dc397dd324d444630af4889097

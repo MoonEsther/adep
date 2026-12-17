@@ -19,4 +19,4 @@
 
 ## 工作区状态
 - 分支与基线提交：main；上一提交 2c48bae（v1.8.0-beta.1），本次提交为 v1.8.0-beta.2 更新与 Windows stamp 修复
-- 本次改动及用户已有改动摘要：用户提供 beta.2 更新（hooks/adep.py、install.py、CLAUDE.md、54 个 agents、文档与新增测试）；本次补充 TEST-RESULTS 的 Windows 复验与 stamp 换行修复，未修改其他用户内容。
+- 本次改动及用户已有改动摘要：用户提供 beta.2 更新（hooks/adep.py、install.py、CLAUDE.md、54 个 agents、文档与新增测试）；本次补充 TEST-RESULTS 的 Windows 复验与 stamp 换行修复，并按用户要求在 CLAUDE.md 记录本仓库维护约定（仅需安装与推送），未修改其他用户内容。
