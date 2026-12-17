@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.8.0-beta.3 — 2026-12-17
+
+- 保存每个工作树的阶段、子任务和压缩前检查点。SessionStart 提供受限续接摘要，识别未验收、旧实例和版本差异。
+- 增加 state brief、note、sync、checkpoint 与 recover --checkpoint。保留原备份恢复语义。
+- 修正 stamp 重复转换 CRLF 和丢失 BOM 的问题。增量交接区校验兼容 Git 换行转换。
+- 增加 16 项回归，旧测试和角色不变。详见[续接手册](docs/resume.zh-CN.md)。
+
 ## v1.8.0-beta.2 — 2026-12-17
 
 - 全局协议及 54 份角色原文按序保留。区分追问、偏好、约束、反证与硬冲突，为各角色添加不同的实际反例。

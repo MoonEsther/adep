@@ -1,6 +1,10 @@
-# ADEP v1.8.0-beta.2 — 安装与使用
+# ADEP v1.8.0-beta.3 — 安装与使用
 
 本包面向 Claude Code + Git。保留上一版 Leader 强制委派与 S0–S9 工作流，并修正所有 Push 前无例外交接的要求。使用 Python 3.10+ 标准库与 Git，无 pip 依赖。Windows 需要 Git for Windows / Git Bash；Linux、macOS 使用 shell。推荐 Claude Code ≥ 2.1.295（`onFailure: block` 支持版本）。实际安装前执行 `claude --version`、`git --version`、`python --version`。本包没有在真实 Claude Code 或 Windows 客户端运行，测试仅覆盖 Python/Git 及模拟事件。
+
+### beta.3 升级提示
+
+在新版目录运行原安装命令，短入口用户继续加 `--compact`。重启后原活动任务可续接，首次检查点由下一次状态更新、压缩或显式保存生成。升级不会重置项目。详见[跨会话恢复与异常处理](resume.zh-CN.md)。下文 beta.2 命令仍适用。
 
 ## 1. 安装
 

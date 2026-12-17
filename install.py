@@ -15,9 +15,9 @@ import sys
 BASE = Path(__file__).resolve().parent
 # 安装目录与解压目录的模块布局不同。
 if (BASE / "adep.py").is_file():
-    from adep import git, root_at, state, GateError, atomic_write, TODO_SECTIONS, HANDOFF_SECTIONS, check_local_paths, DOCS, document_sections
+    from adep import git, root_at, state, GateError, atomic_write, TODO_SECTIONS, HANDOFF_SECTIONS, check_local_paths, DOCS, document_sections, read_checkpoint
 else:
-    from hooks.adep import git, root_at, state, GateError, atomic_write, TODO_SECTIONS, HANDOFF_SECTIONS, check_local_paths, DOCS, document_sections
+    from hooks.adep import git, root_at, state, GateError, atomic_write, TODO_SECTIONS, HANDOFF_SECTIONS, check_local_paths, DOCS, document_sections, read_checkpoint
 CONFIG = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude').expanduser().resolve()
 
 
@@ -398,7 +398,10 @@ def repo_install(directory: Path, init: bool) -> None:
         check_repo_paths(root)
         if (root / '.adep').is_symlink() or ((root / '.adep').exists() and not (root / '.adep').is_dir()):
             raise GateError('本地状态目录为符号链接或状态已被跟踪，未自动修改。')
-        state(root)  # 不重置进行中任务。
+        if state(root) is None:
+            saved = read_checkpoint(root)
+            if saved and saved['state']['status']!='idle':
+                raise GateError('缺少主状态但存在检查点，先用 state brief 核实，禁止用空模板覆盖进度。')
         pairs = legacy_pairs(root)
         for name in ('TODO.md','HANDOFF.md','state.json'):
             template = BASE / 'templates' / name

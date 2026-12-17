@@ -4,11 +4,15 @@
 
 [English](README.md) · [详细安装与使用](docs/installation.zh-CN.md) · [开发流程](docs/workflow.md) · [架构说明](docs/architecture.md)
 
-![版本](https://img.shields.io/badge/release-v1.8.0--beta.2-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![许可证](https://img.shields.io/badge/license-MIT-green)
+![版本](https://img.shields.io/badge/release-v1.8.0--beta.3-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![许可证](https://img.shields.io/badge/license-MIT-green)
 
 ADEP（Agentic Development Execution Protocol）是一套面向 AI 编程智能体的研发执行协议。当前落地平台为 Claude Code + Git，通过全局提示词、生命周期 Hooks、项目状态与 Git 原生门禁，将需求、设计、实现、验证、审查和交接连接起来。
 
-## v1.8.0-beta.2 本次变化
+## v1.8.0-beta.3 跨会话续接
+
+同一工作树内，新会话可直接说“继续上次任务”。阶段与子任务登记后保存本地检查点，压缩前刷新。Leader 核实分支、差异、实例与授权，通过增量笔记更新交接。修复 Windows CRLF 重复转换。详见[接续手册](docs/resume.zh-CN.md)与[验证记录](TEST-RESULTS.md)。
+
+## v1.8.0-beta.2 历史变化
 
 - 保留全局协议与 54 个角色原文，补充质疑、改判、纠错与专业反例。查看[场景验收](docs/scenarios.zh-CN.md)。
 - 子任务先交证据再验收，完成前即检查 S9。已结项任务可保留清单返工。同角色多实例优先按真实 ID 匹配。加强交接、活动任务和本地文件保护。
@@ -88,7 +92,7 @@ flowchart TD
 python -m unittest discover -s tests -v
 ```
 
-当前为 **v1.8.0-beta.2 公开测试版**。已有 Linux 实际 Git 测试及模拟事件用例；GitHub Actions 提供 Linux、Windows、macOS 测试矩阵，运行结果以仓库实际 CI 为准。尚未完成真实 Claude Code 客户端端到端验证及其他插件兼容性验证。
+当前为 **v1.8.0-beta.3 公开测试版**。已有 Linux 实际 Git 测试及模拟事件用例；GitHub Actions 提供 Linux、Windows、macOS 测试矩阵，运行结果以仓库实际 CI 为准。尚未完成真实 Claude Code 客户端端到端验证及其他插件兼容性验证。
 
 提示词不等同于不可绕过的状态机；设计记录仅检查结构，旧版活动状态可兼容恢复，Worktree 和独立反方审查仍由规则约束，并非每次工具调用均受程序化拦截；本地 Hooks 不是安全沙箱，也不能证明交接文字或测试证据的真实性。标签、删除引用、镜像推送默认不支持。需要强制远程策略时应独立配置服务端检查。
 

@@ -1,41 +1,26 @@
-# ADEP v1.8.0-beta.2 验证记录
+# ADEP v1.8.0-beta.3 验证记录
 
-2026-12-17 在 Linux x86_64、Python 3.12.16、Git 2.56.1 的隔离目录执行。原始 beta.1 完整基线为 **45/45**。beta.2 完整回归为 **68/68**，未跳过用例。原验证记录另存于 [beta.1 历史记录](docs/test-results-v1.8.0-beta.1.md)。
+Linux x86_64，Python 3.12.16，Git 2.56.1。完整测试 **84/84 通过**，其中原 68 项全部保留，新增 16 项。另在 `core.autocrlf=true` 下重复执行 5 项，全部通过，未重复计入总数。
 
-| 套件 | 通过数 | 验证范围 |
-| --- | ---: | --- |
-| test_adep | 29 | 实际本地 Git 推送、非 HEAD 引用、状态锁与恢复、Hook 输入和设计门禁 |
-| test_agents | 8 | 专业角色、工具边界、备份、升级与冲突 |
-| test_production | 2 | P0–P9 规则与角色专项文本 |
-| test_team_governance | 3 | 团队职责、权限分离与界面路由 |
-| test_workspace | 3 | 旧版迁移、重复初始化、冲突保留 |
-| test_delivery | 15 | 状态、返工、空结论、同名实例、交接、误跟踪、快照、执行权限、8 个 Bash 事件命令 |
-| test_upgrade | 8 | 短入口与完整模式、角色反例、配置保护、安装前检查和旧文档误识别 |
-
-## 如何复核
-
-在解压得到的 `adep/` 目录运行。第一条命令执行单元和集成测试。第二条可选，只读取指定的原版 ZIP，路径按实际存放位置调整。
+## 复验命令
 
 ```bash
+python -m compileall -q install.py hooks tests
 python -m unittest discover -s tests -v
-python tests/compare_release.py ../ADEP-v1.8.0-beta.1.zip
+python -m unittest discover -s tests -p test_resume.py -v
 ```
 
-原始 ZIP 的 SHA256 为 `ca1e39420317c56eeb117e728d297d72cc21cdf32238612fe8b441d53d6164ba`。原 90 个文件路径全部保留。全局提示词与全部 54 个角色的原文行按原顺序保留，角色工具、模型和隔离头未改。原有 5 份测试、8 类 Hook 的 settings.json、原模板和 CI 文件逐字节一致。对比脚本不执行旧包代码。
+| 范围 | 实际结果 |
+| --- | --- |
+| 原版回归 | 68 项通过。原 54 份角色文件、原测试和事件配置均保留 |
+| 跨会话 | 新进程读取阶段、子任务与待核实实例。手动和自动压缩保存摘要。TaskCompleted 不代替验收。空闲会话不生成检查点 |
+| 中断恢复 | 主状态损坏、丢失、检查点损坏、分支变化、工作树隔离、并发登记、非法更新、恢复后待复核均通过 |
+| 增量交接 | 只修改指定笔记，重复同步无重复区块，人工编辑触发冲突。Git 改变行尾后仍可再次同步 |
+| Windows 相关回归 | 修复 stamp 文本模式二次转换问题。使用真实 CRLF、LF、带和不带 BOM 的字节样本，重复 stamp 和 sync，校验无多余回车。旧双回车样本修复通过 |
+| 升级演练 | 先安装 beta.2，构造 L3/S6 活动任务，再升级。核对主状态、原生 Hook、两份交接及配置，登记新笔记，模拟压缩和新会话读取，再验收、提交并推送到临时本地裸仓库，核对远程对象 ID。完整和按需入口均可安装 |
 
-## 升级与真实 Git 验证
+开启 Git 行尾转换后另跑了 `test_document_examples_do_not_count_as_evidence`、`test_stamp_and_sync_preserve_exact_newlines`、`test_sync_survives_git_line_conversion`、`test_repair_doubled_cr_in_stamp` 和 `test_first_push_and_update`。
 
-- 使用原版在含中文和空格的临时路径安装，保留自定义设置，初始化隔离 Git 仓库。登记 L3 设计和一个模拟执行者，推进到 S6。用新版全局安装，再运行项目检查、重复初始化、角色校验与设计校验。
-- 核对升级前后已有状态、两份交接、业务示例文件与原生 pre-push 内容一致。核对旧全局协议与 54 个受管角色的备份、自定义 Hook、模型、权限以及 8 个事件入口。升级后完成先待验收再接收、S9 和 Stop 检查。
-- 暂存示例文件与 TODO，执行 stamp，暂存 HANDOFF 后在临时仓库提交，执行 check 并实际推送至临时本地裸仓库，核对目标分支对象 ID。全局已安装脚本可切换完整、按需、完整三种连续操作。无外部发布或用户环境写入。
-- 负向用例包括不具备执行位的 Hook、索引中缺少 TODO、已跟踪本地产物、模板占位与假命令、active 回 idle、越过待验收、未验证即完成、同角色不同实例、旧证据复用与用户文档误迁移。
+未在 Windows、macOS 或真实 Claude Code 客户端运行。事件由模拟载荷触发，未验证真实 Agent 存活查询、断电期间磁盘持久性或全聊天历史还原。检查点只覆盖成功登记并写入的内容。
 
-## 不能由本轮结果推出的结论
-
-只向脚本和 Bash 命令发送模拟事件，没有启动真实 Claude Code 或实际委派 54 个 Agent。Windows、macOS、远端 CI、真实业务的容量与多实例故障恢复未验证。文本断言能检查必需规则是否在场，无法证明模型遵守规则、证据真实、技术结论正确或生产系统已经达标。真实行为按[场景验收](docs/scenarios.zh-CN.md)另行核对。
-
-## Windows 复验与修复（2026-12-17）
-
-- 环境：Windows / Python 3.11.15 / git 2.49.0.windows.1。
-- 初次执行发现 `test_delivery.py` 的 `test_document_examples_do_not_count_as_evidence` 失败：`hooks/adep.py` 的 `stamp` 使用文本模式 `write_text`，对已有 CRLF 的交接文件会写出双重换行；已最小修复为按原换行风格使用 `write_bytes` 写回，不改变校验规则。
-- 修复后执行 `PYTHONUTF8=1 PYTHONDONTWRITEBYTECODE=1 python -m unittest discover -s tests -v`：68 项中 64 通过、4 项 skipped（2 项符号链接平台限制、2 项 POSIX/平台模式检查），耗时 89.737s，退出码 0。
+[恢复操作手册](docs/resume.zh-CN.md) · [beta.2 原测试记录](docs/test-results-v1.8.0-beta.2.md)

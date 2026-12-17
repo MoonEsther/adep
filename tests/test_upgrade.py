@@ -21,8 +21,7 @@ class UpgradeTests(unittest.TestCase):
         entry = rules.read_text(encoding='utf-8')
         self.assertLess(len(entry.splitlines()), 200)
         self.assertLess(len(entry.encode()), len(full)//5)
-        # 安装器会规范化配置路径（如 Windows 8.3 短路径），断言与实际写出格式保持一致。
-        self.assertIn(str((target/'CLAUDE.md').resolve()),entry)
+        self.assertIn(str((target/'CLAUDE.md').resolve()), entry)
         self.assertNotIn('{{',entry)
         self.assertEqual(full,(target/'CLAUDE.md').read_bytes())
         cursor = 1
