@@ -23,12 +23,12 @@ flowchart TD
 | Installer | `install.py` | Global configuration, project template and native hook initialization; no push authorization |
 | Lifecycle | `settings.json`, `hooks/adep.py` | Checks recorded tasks and recognized events, not all possible tool operations |
 | Local state | `.adep/state.json` | Per-worktree coordination; not a tamper-proof authority |
-| Handoff | `TODO.md`, `HANDOFF.md` | Tracked project continuity; validation of structure is not validation of truth |
+| Handoff | `.adep/TODO.md`, `.adep/HANDOFF.md` | Tracked project continuity; validation of structure is not validation of truth |
 | Native gate | Git `pre-push` | Checks actual ref/commit data and snapshot; does not replace server security |
 
 ## Snapshot
 
-The `stamp` command uses `git write-tree` and hashes the sorted NUL-delimited recursive tree entries, excluding root `HANDOFF.md` itself. TODO is included, and the hash is written into HANDOFF. The pre-push validator reads the actual commit tree and requires the matching fingerprint and relevant handoff updates. This binds tracked content, not untracked files, runtime behavior, or the truth of narrative evidence.
+The `stamp` command uses `git write-tree` and hashes the sorted NUL-delimited recursive tree entries, excluding root `.adep/HANDOFF.md` itself. TODO is included, and the hash is written into HANDOFF. The pre-push validator reads the actual commit tree and requires the matching fingerprint and relevant handoff updates. This binds tracked content, not untracked files, runtime behavior, or the truth of narrative evidence.
 
 ## Initialization and isolation
 

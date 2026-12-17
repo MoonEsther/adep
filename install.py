@@ -15,9 +15,9 @@ import sys
 BASE = Path(__file__).resolve().parent
 # 安装目录与解压目录的模块布局不同。
 if (BASE / "adep.py").is_file():
-    from adep import git, root_at, state, GateError, atomic_write
+    from adep import git, root_at, state, GateError, atomic_write, TODO_SECTIONS, HANDOFF_SECTIONS
 else:
-    from hooks.adep import git, root_at, state, GateError, atomic_write
+    from hooks.adep import git, root_at, state, GateError, atomic_write, TODO_SECTIONS, HANDOFF_SECTIONS
 CONFIG = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude').expanduser().resolve()
 
 
@@ -222,7 +222,9 @@ def repo_check(directory: Path) -> None:
     content = hook.read_text(encoding='utf-8')
     if 'ADEP_NATIVE_HOOK' not in content or 'git-pre-push' not in content:
         raise GateError('原生 Hook 未接入 ADEP；不得覆盖第三方 Hook。')
-    for name in ('TODO.md','HANDOFF.md'):
+    if (root / '.adep').is_symlink():
+        raise GateError('治理目录不能使用符号链接。')
+    for name in ('.adep/TODO.md','.adep/HANDOFF.md'):
         path = root / name
         if not path.is_file() or path.is_symlink():
             raise GateError(f'缺少普通交接文件 {name}；由 Leader 初始化。')
@@ -238,7 +240,50 @@ def repo_check(directory: Path) -> None:
     temporary = subprocess.run(['git','-C',str(root),'check-ignore','-q','--','.adep/.state.json-check.tmp'], timeout=15, check=False)
     if temporary.returncode != 0:
         raise GateError('状态原子写入临时文件未正确排除；由 Leader 执行 repo . --init 升级本地排除规则。')
+    for name in ('.adep/runtime/check', '.adep/tmp/check'):
+        if subprocess.run(['git','-C',str(root),'check-ignore','-q','--',name], timeout=15).returncode != 0:
+            raise GateError('运行/临时目录未排除；请执行 repo . --init。')
+    if subprocess.run(['git','-C',str(root),'check-ignore','-q','--','.adep/TODO.md'], timeout=15).returncode == 0:
+        raise GateError('交接文件被忽略；禁止忽略整个 .adep。')
     print('【ADEP】项目初始化结构检查通过：',root,'；交接内容及真实运行仍需独立验收。')
+
+
+def migrate_legacy(root: Path) -> None:
+    """仅迁移具有旧 ADEP 结构的完整文档对；冲突时保留原件。"""
+    names = ('TODO.md', 'HANDOFF.md', 'TODO-FIN.md')
+    old = [root / n for n in names]
+    new = [root / '.adep' / n for n in names]
+    if not any(p.exists() or p.is_symlink() for p in old):
+        return
+    if not all(p.is_file() and not p.is_symlink() for p in old[:2]):
+        print('【ADEP】根目录存在未识别文档，保留；请人工确认是否迁移。')
+        return
+    if not all(all('## '+h in p.read_text(encoding='utf-8-sig') for h in headings)
+               for p, headings in zip(old, (TODO_SECTIONS, HANDOFF_SECTIONS))):
+        print('【ADEP】根目录文档不符合旧版结构，保留。')
+        return
+    pairs = list(zip(old[:2], new[:2]))
+    # 历史归档没有可靠的机器可识别格式，必须人工确认归属。
+    if old[2].exists() or old[2].is_symlink():
+        print('【ADEP】请确认根目录 TODO-FIN.md 属于 ADEP 后手动迁入 .adep/，不自动移动。')
+    if any(b.exists() or b.is_symlink() for a,b in pairs):
+        raise GateError('旧版与新版交接文件同时存在；请人工合并，未覆盖任何文件。')
+    moved = []
+    try:
+        for a,b in pairs:
+            # 独占创建目标，避免覆盖并发生成的文件。
+            with b.open('xb') as out:
+                moved.append((a,b))
+                out.write(a.read_bytes())
+        for a,b in moved:
+            a.unlink()
+    except BaseException:
+        for a,b in reversed(moved):
+            if not a.exists():
+                shutil.copy2(b,a)
+            b.unlink()
+        raise
+    print('【ADEP】已迁移旧版交接；请核对内容、更新链接并重新 stamp。')
 
 
 def repo_install(directory: Path, init: bool) -> None:
@@ -265,11 +310,11 @@ def repo_install(directory: Path, init: bool) -> None:
         if not os.access(hook, os.X_OK):
             raise GateError('已有 pre-push 无执行权限，请检查后修复。')
     if init:
-        for name in ('TODO.md','HANDOFF.md','.adep/state.json'):
+        for name in ('.adep/TODO.md','.adep/HANDOFF.md','.adep/TODO-FIN.md','.adep/state.json'):
             path = root / name
             if path.is_symlink() or (path.exists() and not path.is_file()):
                 raise GateError(f'{name} 不是普通文件，未覆盖。')
-        if (root / '.adep').is_symlink() or git(root,'ls-files','--','.adep/state.json').strip():
+        if (root / '.adep').is_symlink() or git(root,'ls-files','--','.adep/state.json','.adep/runtime','.adep/tmp').strip():
             raise GateError('本地状态目录为符号链接或状态已被跟踪，未自动修改。')
         state(root)  # 不重置进行中任务。
     if not hook.exists():
@@ -281,10 +326,12 @@ def repo_install(directory: Path, init: bool) -> None:
     else:
         print('保留已有 ADEP 原生门禁：', hook)
     if init:
-        for name in ('TODO.md','HANDOFF.md'):
+        (root / '.adep').mkdir(exist_ok=True)
+        migrate_legacy(root)
+        for name in ('.adep/TODO.md','.adep/HANDOFF.md'):
             target = root / name
             if not target.exists():
-                shutil.copy2(BASE / 'templates' / name,target)
+                shutil.copy2(BASE / 'templates' / Path(name).name,target)
         state_path = root / '.adep' / 'state.json'
         state_path.parent.mkdir(exist_ok=True)
         if not state_path.exists():
@@ -296,7 +343,7 @@ def repo_install(directory: Path, init: bool) -> None:
         exclude.parent.mkdir(parents=True,exist_ok=True)
         previous = exclude.read_text(encoding='utf-8') if exclude.exists() else ''
         # 原子替换期间的临时文件也必须排除，避免并发 git add 误入库。
-        missing = [pattern for pattern in ('/.adep/state.json','/.adep/.state.json-*.tmp') if pattern not in previous.splitlines()]
+        missing = [pattern for pattern in ('/.adep/state.json','/.adep/.state.json-*.tmp','/.adep/runtime/','/.adep/tmp/') if pattern not in previous.splitlines()]
         if missing:
             with exclude.open('a',encoding='utf-8') as out:
                 out.write('\n'+'\n'.join(missing)+'\n')

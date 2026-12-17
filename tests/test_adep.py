@@ -55,14 +55,14 @@ class GateTests(unittest.TestCase):
         from hooks.adep import TODO_SECTIONS,HANDOFF_SECTIONS
         todo='# TODO\n[HANDOFF.md](./HANDOFF.md)\n\n'+ '\n\n'.join('## '+s+'\n'+('- [x] 已完成测试任务：' if s=='任务状态' else '本次测试：')+label for s in TODO_SECTIONS)
         handoff='# HANDOFF\n\n'+'\n\n'.join('## '+s+'\n本次隔离测试：'+label+ ('\n```bash\npython app.py\n```' if s=='立即执行步骤' else '') for s in HANDOFF_SECTIONS)
-        (self.repo/'TODO.md').write_text(todo+'\n',encoding='utf-8')
-        (self.repo/'HANDOFF.md').write_text(handoff+'\n',encoding='utf-8')
+        (self.repo/'.adep/TODO.md').write_text(todo+'\n',encoding='utf-8')
+        (self.repo/'.adep/HANDOFF.md').write_text(handoff+'\n',encoding='utf-8')
 
     def commit(self,label):
         """先暂存代码与 TODO，绑定快照，再暂存 HANDOFF 并提交。"""
-        self.ok('git','add','app.py','TODO.md')
+        self.ok('git','add','app.py','.adep/TODO.md')
         self.ok(sys.executable,str(SCRIPT),'stamp')
-        self.ok('git','add','HANDOFF.md')
+        self.ok('git','add','.adep/HANDOFF.md')
         self.ok('git','commit','-m',label)
 
     def hook(self,event,**fields):
@@ -109,12 +109,12 @@ class GateTests(unittest.TestCase):
 
     def test_dirty_docs(self):
         """工作区交接修改未提交时拒绝推送。"""
-        with (self.repo/'TODO.md').open('a',encoding='utf-8') as f: f.write('新增未提交事项\n')
+        with (self.repo/'.adep/TODO.md').open('a',encoding='utf-8') as f: f.write('新增未提交事项\n')
         self.assertNotEqual(self.cmd('git','push','origin','main').returncode,0)
 
     def test_placeholder(self):
         """模板占位符不能用于打快照。"""
-        (self.repo/'HANDOFF.md').write_text((BASE/'templates/HANDOFF.md').read_text(encoding='utf-8'),encoding='utf-8')
+        (self.repo/'.adep/HANDOFF.md').write_text((BASE/'templates/HANDOFF.md').read_text(encoding='utf-8'),encoding='utf-8')
         self.assertEqual(self.cmd(sys.executable,str(SCRIPT),'stamp').returncode,2)
 
     def test_pretool(self):
@@ -126,7 +126,7 @@ class GateTests(unittest.TestCase):
         """读取交接、手动压缩阻断和自动压缩保留恢复指令。"""
         self.set_state()
         self.assertIn('初始交付',self.hook('SessionStart').stdout)
-        (self.repo/'HANDOFF.md').unlink()
+        (self.repo/'.adep/HANDOFF.md').unlink()
         self.assertEqual(self.hook('PreCompact',trigger='manual').returncode,2)
         p=self.hook('PreCompact',trigger='auto'); self.assertEqual(p.returncode,0); self.assertIn('自动压缩',p.stdout)
 
@@ -165,18 +165,18 @@ class GateTests(unittest.TestCase):
         payload=json.dumps({'cwd':str(new),'hook_event_name':'SessionStart'})
         p=run(new,sys.executable,str(config/'hooks/adep/adep.py'),'claude',payload=payload,env=self.env)
         self.assertEqual(p.returncode,0,p.stderr); self.assertIn('repo . --init',p.stdout)
-        self.assertFalse((new/'TODO.md').exists())
+        self.assertFalse((new/'.adep/TODO.md').exists())
         for args in [('repo','.','--init'),('repo','.','--check')]:
             p=run(new,sys.executable,str(installed),*args,env=self.env)
             self.assertEqual(p.returncode,0,p.stderr)
-        self.assertTrue((new/'HANDOFF.md').is_file())
+        self.assertTrue((new/'.adep/HANDOFF.md').is_file())
         self.assertTrue((new/'.adep/state.json').is_file())
         self.assertEqual(run(new,'git','check-ignore','.adep/state.json',env=self.env).returncode,0)
-        original=(new/'TODO.md').read_bytes()+b'\nkeep existing\n'
-        (new/'TODO.md').write_bytes(original)
+        original=(new/'.adep/TODO.md').read_bytes()+b'\nkeep existing\n'
+        (new/'.adep/TODO.md').write_bytes(original)
         p=run(new,sys.executable,str(installed),'repo','.','--init',env=self.env)
         self.assertEqual(p.returncode,0,p.stderr)
-        self.assertEqual((new/'TODO.md').read_bytes(),original)
+        self.assertEqual((new/'.adep/TODO.md').read_bytes(),original)
 
     def test_foreign_hook_preserved(self):
         """第三方门禁冲突时不覆盖，不创建项目模板。"""
@@ -185,7 +185,7 @@ class GateTests(unittest.TestCase):
         hook=new/'.git/hooks/pre-push'; content=b'#!/bin/sh\nexit 0\n'; hook.write_bytes(content)
         p=run(new,sys.executable,str(BASE/'install.py'),'repo','.','--init',env=self.env)
         self.assertEqual(p.returncode,2); self.assertEqual(hook.read_bytes(),content)
-        self.assertFalse((new/'TODO.md').exists())
+        self.assertFalse((new/'.adep/TODO.md').exists())
 
     def test_worktree_bootstrap(self):
         """共享原生 Hook，工作树各自初始化独立状态。"""
@@ -204,7 +204,7 @@ class GateTests(unittest.TestCase):
         config=Path(self.env['CLAUDE_CONFIG_DIR']); rules=config/'CLAUDE.md'
         rules.write_text('original rules',encoding='utf-8')
         self.ok(sys.executable,str(BASE/'install.py'),'global')
-        self.assertIn('ADEP v1.6',rules.read_text(encoding='utf-8'))
+        self.assertIn('ADEP v1.8',rules.read_text(encoding='utf-8'))
         self.assertTrue(any(p.read_text(encoding='utf-8')=='original rules' for p in config.glob('CLAUDE.md.adep-backup-*')))
 
     def test_install_merge_idempotent(self):

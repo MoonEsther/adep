@@ -4,7 +4,7 @@
 
 [简体中文](README.zh-CN.md) · [Installation guide (中文)](docs/installation.zh-CN.md) · [Workflow](docs/workflow.md) · [Design discipline](docs/decision.zh-CN.md) · [Architecture](docs/architecture.md)
 
-![Release](https://img.shields.io/badge/release-v1.6.0--beta.1-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![License](https://img.shields.io/badge/license-MIT-green)
+![Release](https://img.shields.io/badge/release-v1.8.0--beta.1-orange) ![Python](https://img.shields.io/badge/python-3.10%2B-blue) ![License](https://img.shields.io/badge/license-MIT-green)
 
 ADEP is a development protocol for AI coding agents. The current implementation integrates **Claude Code and Git** using a global instruction file, lifecycle hooks, a project-local task state, and a native Git pre-push hook. It is not an official Anthropic or OpenAI product.
 
@@ -20,7 +20,7 @@ The project starts from a simple premise: writing code is not the same as delive
 - **S0–S9 workflow:** context loading, requirements, investigation, design, planning, documentation/tests, implementation, runtime verification, review and delivery.
 - **G0–G9 and D1–D4 gates:** explicit workflow and team acceptance rules, including mandatory delegation of suitable L3 work when subagents are available.
 - **One-time global installation:** the Leader initializes each project under its granted permissions; no per-project setup is expected from the user during routine use.
-- **Zero-cost handoff as a goal:** `TODO.md`, `HANDOFF.md`, and optional `TODO-FIN.md` retain task progress and next steps across sessions.
+- **Zero-cost handoff as a goal:** `.adep/TODO.md`, `.adep/HANDOFF.md`, and optional `.adep/TODO-FIN.md` retain task progress and next steps across sessions.
 - **Two-layer push protection:** Claude Code preflight plus native Git validation of the actual references being pushed. A SHA-256 fingerprint binds the staged tracked tree, including TODO, to HANDOFF (excluding HANDOFF itself).
 - **Local lifecycle checks:** eight Claude Code hook events, task evidence checks, and separate local state for each worktree.
 - **No third-party Python dependencies.**
@@ -136,3 +136,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), and [CHANGEL
 ## License and credits
 
 MIT — see [LICENSE](LICENSE). ADEP was developed from the project originator's engineering rules with AI-assisted design and implementation. Claude Code and Git are independent upstream tools; no endorsement is implied.
+
+
+## Production engineering / 生产级工程治理
+
+P0–P9 专项检查与 54 个角色职责增强：[生产级工程治理](docs/production.zh-CN.md)。原有程序门禁不变；新增专项为提示词与证据约束。

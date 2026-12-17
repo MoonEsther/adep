@@ -17,7 +17,7 @@ import tempfile
 import time
 from pathlib import Path
 
-DOCS = ('TODO.md', 'HANDOFF.md')
+DOCS = ('.adep/TODO.md', '.adep/HANDOFF.md')
 STATE = '.adep/state.json'
 EVENTS = frozenset(('SessionStart', 'PreToolUse', 'PreCompact', 'TaskCompleted', 'SubagentStop', 'Stop', 'PostToolUse', 'TeammateIdle'))
 STATUSES = ('idle', 'active', 'awaiting_confirmation', 'blocked', 'completed')
@@ -81,7 +81,7 @@ def fingerprint(tree: bytes) -> str:
     """哈希 Git 树的路径、类型、权限及对象 ID；只排除 HANDOFF 自身以避免循环。"""
     entries = []
     for entry in tree.split(b'\0'):
-        if entry and entry.split(b'\t', 1)[1] != b'HANDOFF.md':
+        if entry and entry.split(b'\t', 1)[1] != DOCS[1].encode():
             entries.append(entry)
     return hashlib.sha256(b'\0'.join(sorted(entries)) + b'\0').hexdigest()
 
@@ -93,6 +93,8 @@ def tree_fingerprint(root: Path, ref: str) -> str:
 
 def working_docs(root: Path) -> None:
     """验证实际工作区交接文件结构。"""
+    if (root / ".adep").is_symlink() or any((root / name).is_symlink() for name in DOCS):
+        raise GateError("交接目录及文件不得为符号链接。")
     check_documents(*[decode((root / name).read_bytes()) for name in DOCS])
 
 
@@ -147,10 +149,10 @@ def push_refs(root: Path, lines: str) -> None:
 def stamp(root: Path) -> None:
     """绑定已暂存的快照；不自动暂存、不提交、不推送。"""
     working_docs(root)
-    if git(root, 'diff', '--name-only', '-z', '--', 'TODO.md'):
+    if git(root, 'diff', '--name-only', '-z', '--', DOCS[0]):
         raise GateError('请先暂存最新 TODO.md，避免快照绑定错误。')
     tree = decode(git(root, 'write-tree')).strip()
-    path = root / 'HANDOFF.md'
+    path = root / DOCS[1]
     if path.is_symlink():
         raise GateError('不允许通过符号链接写交接文件。')
     text = decode(path.read_bytes())
@@ -504,6 +506,8 @@ def lifecycle(root: Path, event: str, payload: dict) -> None:
                     chunks.append('任务级别：'+s['level']+'；L2/L3 在 S3 完成 state design / design-check 后再进入 S4。')
             for name in DOCS:
                 path = root / name
+                if (root / '.adep').is_symlink() or path.is_symlink():
+                    raise GateError('交接目录及文件不得为符号链接。')
                 chunks.append(name + ':\n' + (decode(path.read_bytes())[:3500] if path.is_file() else '缺失'))
             print('\n\n'.join(chunks))
         return
@@ -516,7 +520,7 @@ def lifecycle(root: Path, event: str, payload: dict) -> None:
             if payload.get('trigger') == 'manual':
                 raise GateError('压缩前请同步交接：' + str(exc)) from exc
             print('【ADEP】自动压缩前交接不完整；摘要必须保留真实阻塞、阶段和下一步，恢复后先修复。')
-        print(f'【ADEP】摘要保留阶段 {s["stage"]}、任务状态、验证证据和 TODO.md/HANDOFF.md 路径；恢复后重新读取。')
+        print(f'【ADEP】摘要保留阶段 {s["stage"]}、任务状态、验证证据和  .adep/TODO.md 与 .adep/HANDOFF.md 路径；恢复后重新读取。')
     elif event == 'TaskCompleted':
         task_id = str(payload.get('task_id', ''))
         task = s['tasks'].get(task_id)

@@ -1,4 +1,4 @@
-# ADEP v1.6 — 安装与使用
+# ADEP v1.7 — 安装与使用
 
 本包面向 Claude Code + Git。保留上一版 Leader 强制委派与 S0–S9 工作流，并修正所有 Push 前无例外交接的要求。使用 Python 3.10+ 标准库与 Git，无 pip 依赖。Windows 需要 Git for Windows / Git Bash；Linux、macOS 使用 shell。推荐 Claude Code ≥ 2.1.295（`onFailure: block` 支持版本）。实际安装前执行 `claude --version`、`git --version`、`python --version`。本包没有在真实 Claude Code 或 Windows 客户端运行，测试仅覆盖 Python/Git 及模拟事件。
 
@@ -21,7 +21,7 @@ python "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/install.py" repo . --init
 python "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/install.py" repo . --check
 ```
 
-Python 3.10+；PowerShell 使用实际配置目录的绝对路径。命令可从项目子目录执行。只读问答及非 Git 项目不创建文件；SessionStart 只提示，不自动写入。所有正式 Git 开发（包括 L1）初始化缺失的 TODO.md、HANDOFF.md、本地状态与原生 Hook；TODO-FIN.md 按需归档时创建。已有文件保留，模板须填入真实内容。Leader 将状态设为 active，登记真实 level（L1/L2/L3），维护真实阶段；L2/L3 在 S3 通过设计记录门禁再进入 S4。`--check` 仅验证初始化结构，不代替验收。已有第三方 Hook、自定义 hooksPath 或权限冲突时不得覆盖，须安全处理；状态已被跟踪时须先解决。Git worktree 共享原生 Hook，各自初始化独立状态。初始化不授予提交和推送权限。
+Python 3.10+；PowerShell 使用实际配置目录的绝对路径。命令可从项目子目录执行。只读问答及非 Git 项目不创建文件；SessionStart 只提示，不自动写入。所有正式 Git 开发（包括 L1）初始化缺失的 .adep/TODO.md、.adep/HANDOFF.md、本地状态与原生 Hook；.adep/TODO-FIN.md 按需归档时创建。已有文件保留，模板须填入真实内容。Leader 将状态设为 active，登记真实 level（L1/L2/L3），维护真实阶段；L2/L3 在 S3 通过设计记录门禁再进入 S4。`--check` 仅验证初始化结构，不代替验收。已有第三方 Hook、自定义 hooksPath 或权限冲突时不得覆盖，须安全处理；状态已被跟踪时须先解决。Git worktree 共享原生 Hook，各自初始化独立状态。初始化不授予提交和推送权限。
 
 重启 Claude Code，输入 `/hooks` 确认 8 个事件均已加载。普通 Bash 命令应正常执行；如果 Python/脚本/Hook 崩溃，PreToolUse 的 `onFailure: block` 会阻止 Bash/PowerShell（不仅是 Push），请修复安装，不要关闭门禁继续推送。独立检查脚本：`python -m unittest discover -s tests -v`（在解压目录执行）。
 
@@ -45,18 +45,18 @@ Python 3.10+；PowerShell 使用实际配置目录的绝对路径。命令可从
 
 ## 3. 每次 Push 的实际流程（无任务级别豁免）
 
-1. 更新真实 TODO.md 与 HANDOFF.md，使用模板固定二级标题（不可保留待填写、待补充等占位内容）。Leader 审查真实文件路径、命令、结果、状态、权限及下一步；模板和脚本无法判断这些语义是否真实。
-2. 明确用户授权、查看 Git 差异，暂存本次应提交的代码与 TODO.md，不包含无关用户变更。
-3. 执行 `stamp`，将暂存区所有跟踪文件（包括 TODO.md，但不含 HANDOFF.md 自身）的 Git 树条目绑定为 SHA256。任何后续暂存区变更都可能使指纹失效；必须重新绑定，避免新代码未交接。只在已暂存快照上绑定，不自动暂存、不提交。
-4. 暂存 HANDOFF.md；查看暂存区差异，确认授权后提交，再检查已提交版本。
+1. 更新真实 .adep/TODO.md 与 .adep/HANDOFF.md，使用模板固定二级标题（不可保留待填写、待补充等占位内容）。Leader 审查真实文件路径、命令、结果、状态、权限及下一步；模板和脚本无法判断这些语义是否真实。
+2. 明确用户授权、查看 Git 差异，暂存本次应提交的代码与 .adep/TODO.md，不包含无关用户变更。
+3. 执行 `stamp`，将暂存区所有跟踪文件（包括 .adep/TODO.md，但不含 .adep/HANDOFF.md 自身）的 Git 树条目绑定为 SHA256。任何后续暂存区变更都可能使指纹失效；必须重新绑定，避免新代码未交接。只在已暂存快照上绑定，不自动暂存、不提交。
+4. 暂存 .adep/HANDOFF.md；查看暂存区差异，确认授权后提交，再检查已提交版本。
 5. 单独执行已授权的 `git push`，核实远程结果。
 
 ```bash
 # 示例：在项目根目录执行，具体业务文件请换为实际已授权路径
  git status --short
- git add path/to/changed-file TODO.md
+ git add path/to/changed-file .adep/TODO.md
  python "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/adep/adep.py" stamp
- git add HANDOFF.md
+ git add .adep/HANDOFF.md
  git diff --cached --stat
  git diff --cached
  # 确认授权后执行
@@ -157,3 +157,7 @@ L2 默认使用独立 Worktree，L3 在环境及权限允许时必须使用；�
 ## v1.4 架构治理升级
 
 执行原有全局安装命令即可，安装器、Hooks、状态格式及已有项目初始化保持不变。Leader 按全局 CLAUDE.md 第 4.1 节在 S0/S2 识别并读取核心流程和扩展点，在 S5 按需建立或更新架构文档，在 S7/S8 验证真实启禁用与核心回归。无需用户手工创建架构文件；优先复用已有文档。见[核心流程与扩展点指南](core-flows.zh-CN.md)。新增规则不是独立的语义拦截器。
+
+## v1.7 旧项目升级
+
+全局安装后，在旧项目运行 `python "$HOME/.claude/hooks/adep/install.py" repo . --init`。旧版结构可识别的 TODO/HANDOFF 文档对迁移至 `.adep/`，冲突不覆盖。旧 TODO-FIN 无可靠归属标记，核实后手动移动。核对链接、暂存旧路径删除与新路径、重新 stamp 后提交。旧提交仍保留原路径，不能直接用新门禁推送未迁移的旧分支。运行目录使用 Git 本地排除规则；已有业务文档不迁移。
